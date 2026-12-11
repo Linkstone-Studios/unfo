@@ -7,10 +7,14 @@ import 'package:flutter/services.dart';
 
 import '../models/file_kind.dart';
 import '../models/file_node.dart';
+import '../models/large_file.dart';
 import '../paths.dart';
 import '../platform/host_actions.dart';
+import '../platform/trash_holding.dart';
 import '../scan/scan_worker.dart';
 import '../search/search.dart';
+
+enum SideView { folder, largest }
 
 class ScanController extends ChangeNotifier {
   FileNode? root;
@@ -31,10 +35,15 @@ class ScanController extends ChangeNotifier {
   int linksSeen = 0;
   List<String> skipSamples = [];
   VolumeSpace? volume;
+  int? trashHolding;
+  List<LargeFile> largest = [];
+  SideView side = SideView.folder;
+  String? highlightedPath;
   int navToken = 0;
   int dataToken = 0;
 
   final Map<String, FileNode> _parents = {};
+  final Map<String, FileNode> _nodes = {};
   Isolate? _isolate;
   ReceivePort? _events;
   StreamSubscription<dynamic>? _eventsSub;
@@ -75,12 +84,17 @@ class ScanController extends ChangeNotifier {
     linksSeen = 0;
     skipSamples = [];
     volume = null;
+    largest = [];
+    side = SideView.folder;
+    highlightedPath = null;
     snapshot = null;
     selected = null;
     hovered = null;
     _prepareRoot(path);
+    trashHolding = null;
     notifyListeners();
     unawaited(_loadVolume(generation, path));
+    unawaited(_loadTrash(generation));
 
     final completer = Completer<void>();
     _completer = completer;
@@ -113,6 +127,12 @@ class ScanController extends ChangeNotifier {
     _eventsSub = null;
     _events = null;
     _publishMap();
+    final currentRoot = root;
+    if (currentRoot != null) {
+      largest = largestFromTree(currentRoot);
+      _stampLargest(largest);
+      if (largest.isNotEmpty) side = SideView.largest;
+    }
     _refreshSearch();
     _finishCompleter();
     notifyListeners();
@@ -140,6 +160,10 @@ class ScanController extends ChangeNotifier {
     linksSeen = 0;
     skipSamples = [];
     volume = null;
+    trashHolding = null;
+    largest = [];
+    side = SideView.folder;
+    highlightedPath = null;
     snapshot = null;
     selected = null;
     hovered = null;
@@ -148,6 +172,7 @@ class ScanController extends ChangeNotifier {
     current = null;
     stack = [];
     _parents.clear();
+    _nodes.clear();
     navToken++;
     dataToken++;
     _finishCompleter();
@@ -162,8 +187,61 @@ class ScanController extends ChangeNotifier {
   }
 
   void select(FileNode? node) {
-    if (selected?.path == node?.path) return;
+    if (selected?.path == node?.path && side == SideView.folder) return;
     selected = node;
+    highlightedPath = node?.path;
+    side = SideView.folder;
+    notifyListeners();
+  }
+
+  void showFolder() {
+    if (side == SideView.folder) return;
+    side = SideView.folder;
+    notifyListeners();
+  }
+
+  void showLargest() {
+    if (side == SideView.largest) return;
+    side = SideView.largest;
+    notifyListeners();
+  }
+
+  /// The large file currently chosen in the list, if that row is still there.
+  LargeFile? get highlightedFile {
+    final path = highlightedPath;
+    if (path == null) return null;
+    for (final file in largest) {
+      if (file.path == path) return file;
+    }
+    return null;
+  }
+
+  /// Selects [file] on the map when the scan still has that node.
+  ///
+  /// A file folded into a crowded folder focuses the folder that contains it.
+  void showLargeFile(LargeFile file) {
+    highlightedPath = file.path;
+    side = SideView.largest;
+    final node = _nodes[file.path];
+    if (node != null) {
+      final parent = _parents[node.path];
+      if (parent != null && current?.path != parent.path) {
+        _setStack(_chain(parent), clearSelection: false);
+      }
+      selected = node;
+      notifyListeners();
+      return;
+    }
+    var path = parentPath(file.path);
+    while (path != null) {
+      final ancestor = _nodes[path];
+      if (ancestor != null && ancestor.isDirectory) {
+        _setStack(_chain(ancestor), clearSelection: true);
+        notifyListeners();
+        return;
+      }
+      path = parentPath(path);
+    }
     notifyListeners();
   }
 
@@ -180,18 +258,21 @@ class ScanController extends ChangeNotifier {
     }
     if (current?.path == node.path) return;
     _setStack(_chain(node));
+    side = SideView.folder;
     notifyListeners();
   }
 
   void goUp() {
     if (stack.length <= 1) return;
     _setStack(stack.sublist(0, stack.length - 1));
+    side = SideView.folder;
     notifyListeners();
   }
 
   void jumpTo(int index) {
     if (index < 0 || index >= stack.length - 1) return;
     _setStack(stack.sublist(0, index + 1));
+    side = SideView.folder;
     notifyListeners();
   }
 
@@ -201,7 +282,16 @@ class ScanController extends ChangeNotifier {
       _setStack(_chain(parent), clearSelection: false);
     }
     selected = node;
+    highlightedPath = node.path;
+    side = SideView.folder;
     notifyListeners();
+  }
+
+  /// Moves a listed file to the Trash, including one the map folded away.
+  Future<String?> moveLargeToTrash(LargeFile file) {
+    final node = _nodes[file.path];
+    if (node != null && !node.synthetic) return moveNodeToTrash(node);
+    return _moveMissingToTrash(file);
   }
 
   Future<String?> moveNodeToTrash(FileNode node) async {
@@ -222,6 +312,7 @@ class ScanController extends ChangeNotifier {
       _detach(node);
       final volumePath = root?.path;
       if (volumePath != null) unawaited(_loadVolume(_generation, volumePath));
+      unawaited(_loadTrash(_generation));
       return null;
     } on PlatformException catch (error) {
       return error.message ?? 'Could not move that item to the $trashLabel.';
@@ -233,6 +324,72 @@ class ScanController extends ChangeNotifier {
       trashing = false;
       notifyListeners();
     }
+  }
+
+  Future<String?> _moveMissingToTrash(LargeFile file) async {
+    if (isDiskRoot(file.path)) {
+      return 'Unfo will not move an entire disk to the $trashLabel.';
+    }
+    trashing = true;
+    notifyListeners();
+    try {
+      await moveToTrash(file.path);
+      final type = FileSystemEntity.typeSync(file.path, followLinks: false);
+      if (type != FileSystemEntityType.notFound) {
+        return 'The item is still on disk, so the map was left unchanged.';
+      }
+      _dropLarge(file);
+      _releaseFolded(file);
+      final volumePath = root?.path;
+      if (volumePath != null) unawaited(_loadVolume(_generation, volumePath));
+      unawaited(_loadTrash(_generation));
+      return null;
+    } on PlatformException catch (error) {
+      return error.message ?? 'Could not move that item to the $trashLabel.';
+    } on StateError catch (error) {
+      return error.message;
+    } catch (error) {
+      return error.toString();
+    } finally {
+      trashing = false;
+      notifyListeners();
+    }
+  }
+
+  void _dropLarge(LargeFile file) {
+    largest = [
+      for (final item in largest)
+        if (item.path != file.path) item,
+    ];
+    if (highlightedPath == file.path) highlightedPath = null;
+    if (selected?.path == file.path) selected = null;
+  }
+
+  /// A folded file is not a block of its own. Its bytes sit in the nearest
+  /// synthetic block, and in every folder above that block.
+  void _releaseFolded(LargeFile file) {
+    final block = foldedBlock(file, (path) => _nodes[path]);
+    if (block == null) return;
+    reduceSynthetic(block, file);
+    final owner = _parents[block.path];
+    if (owner == null) {
+      dataToken++;
+      return;
+    }
+    var node = owner;
+    while (true) {
+      node.size -= file.size;
+      node.logicalSize -= file.logicalSize;
+      node.fileCount -= file.fileCount;
+      if (node.size < 0) node.size = 0;
+      if (node.logicalSize < 0) node.logicalSize = 0;
+      if (node.fileCount < 0) node.fileCount = 0;
+      node.dominantKind = computeDominant(node);
+      final next = _parents[node.path];
+      if (next == null) break;
+      node = next;
+    }
+    dataToken++;
   }
 
   @override
@@ -265,6 +422,7 @@ class ScanController extends ChangeNotifier {
     current = node;
     stack = [node];
     _parents.clear();
+    _nodes.clear();
     dataToken++;
   }
 
@@ -301,7 +459,10 @@ class ScanController extends ChangeNotifier {
       filesSeen = message.files;
       bytesSeen = message.bytes;
       skipSamples = message.samples;
+      largest = message.largest;
+      if (largest.isNotEmpty) side = SideView.largest;
       scanning = false;
+      unawaited(_loadTrash(generation));
       statusPath = null;
       dataToken++;
       _refreshSearch();
@@ -376,11 +537,23 @@ class ScanController extends ChangeNotifier {
       current = null;
       stack = [];
       _parents.clear();
+      _nodes.clear();
+      largest = [];
     } else {
       stoppedEarly = true;
+      largest = largestFromTree(currentRoot);
+      _stampLargest(largest);
+      if (largest.isNotEmpty) side = SideView.largest;
     }
     _refreshSearch();
     _finishCompleter();
+    notifyListeners();
+  }
+
+  Future<void> _loadTrash(int generation) async {
+    final bytes = await measureTrashHolding(near: root?.path);
+    if (_disposed || generation != _generation) return;
+    trashHolding = bytes;
     notifyListeners();
   }
 
@@ -415,7 +588,9 @@ class ScanController extends ChangeNotifier {
   void _reindexFromRoot() {
     final currentRoot = root;
     _parents.clear();
+    _nodes.clear();
     if (currentRoot == null) return;
+    _nodes[currentRoot.path] = currentRoot;
     for (final child in currentRoot.children) {
       _index(child, currentRoot);
     }
@@ -423,6 +598,7 @@ class ScanController extends ChangeNotifier {
 
   void _index(FileNode node, FileNode parent) {
     _parents[node.path] = parent;
+    _nodes[node.path] = node;
     for (final child in node.children) {
       _index(child, node);
     }
@@ -445,6 +621,15 @@ class ScanController extends ChangeNotifier {
     parent.children.remove(node);
     _subtract(parent, node);
     _drop(node);
+    final highlighted = highlightedPath;
+    if (highlighted == node.path ||
+        (highlighted != null && isUnder(node.path, highlighted))) {
+      highlightedPath = null;
+    }
+    largest = [
+      for (final file in largest)
+        if (file.path != node.path && !isUnder(node.path, file.path)) file,
+    ];
     final inside =
         current != null &&
         (current!.path == node.path || isUnder(node.path, current!.path));
@@ -482,8 +667,20 @@ class ScanController extends ChangeNotifier {
 
   void _drop(FileNode node) {
     _parents.remove(node.path);
+    _nodes.remove(node.path);
     for (final child in node.children) {
       _drop(child);
+    }
+  }
+
+  void _stampLargest(List<LargeFile> files) {
+    for (final file in files) {
+      if (file.modified != null) continue;
+      try {
+        file.modified = FileStat.statSync(file.path).modified;
+      } catch (_) {
+        file.modified = null;
+      }
     }
   }
 

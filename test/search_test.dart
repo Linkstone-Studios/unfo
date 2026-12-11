@@ -59,9 +59,67 @@ void main() {
     expect(videos.totalBytes, clip.size + notes.size);
     expect(videos.summary, contains('of this folder'));
   });
+
+  test('older than and newer than use the file clock', () {
+    final now = DateTime.utc(2026, 12, 11);
+    final ancient = _file(
+      'archive.zip',
+      9 * 1000000,
+      modified: DateTime.utc(2020, 1, 1),
+    );
+    final recent = _file('today.txt', 100, modified: DateTime.utc(2026, 12, 1));
+    final undated = _file('mystery.bin', 100);
+    final folder = _dir(
+      'Old',
+      [ancient],
+      FileKind.archive,
+      ancient.size,
+      modified: DateTime.utc(2019, 1, 1),
+    );
+    final root = _dir(
+      'Home',
+      [ancient, recent, undated, folder],
+      FileKind.archive,
+      ancient.size + recent.size + undated.size,
+    );
+
+    final old = searchTree(
+      scope: root,
+      scanSize: root.size,
+      rawQuery: 'older than 1 year',
+      now: now,
+    );
+    expect(old!.direct, {ancient.path});
+    expect(old.direct, isNot(contains(folder.path)));
+    expect(old.direct, isNot(contains(undated.path)));
+
+    final fresh = searchTree(
+      scope: root,
+      scanSize: root.size,
+      rawQuery: 'newer than 30 days',
+      now: now,
+    );
+    expect(fresh!.direct, {recent.path});
+
+    final both = searchTree(
+      scope: root,
+      scanSize: root.size,
+      rawQuery: 'over 1 mb older than a year',
+      now: now,
+    );
+    expect(both!.direct, {ancient.path});
+
+    final unchanged = searchTree(
+      scope: root,
+      scanSize: root.size,
+      rawQuery: 'unchanged for 6 months',
+      now: now,
+    );
+    expect(unchanged!.direct, {ancient.path});
+  });
 }
 
-FileNode _file(String name, int size) {
+FileNode _file(String name, int size, {DateTime? modified}) {
   final kind = kindForName(name, isDirectory: false);
   return FileNode(
     name: name,
@@ -73,6 +131,7 @@ FileNode _file(String name, int size) {
     kind: kind,
     dominantKind: kind,
     children: [],
+    modified: modified,
   );
 }
 
@@ -80,8 +139,9 @@ FileNode _dir(
   String name,
   List<FileNode> children,
   FileKind dominant,
-  int size,
-) {
+  int size, {
+  DateTime? modified,
+}) {
   return FileNode(
     name: name,
     path: name == 'Home' ? '/Home' : '/Home/$name',
@@ -92,5 +152,6 @@ FileNode _dir(
     kind: FileKind.folder,
     dominantKind: dominant,
     children: children,
+    modified: modified,
   );
 }

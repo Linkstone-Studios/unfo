@@ -23,6 +23,46 @@ String revealLabel() {
   return 'Show in Files';
 }
 
+const inlinePreviewExtensions = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp'};
+
+/// Whether Flutter can draw [name] in the side panel. Other files use Quick
+/// Look or the usual app.
+bool showsInlinePreview(String name) {
+  return inlinePreviewExtensions.contains(fileExtension(name));
+}
+
+/// Shows [path] before it is thrown away.
+///
+/// macOS uses Quick Look. Windows and Linux open the file with its usual app.
+Future<void> previewItem(String path) async {
+  if (isDiskRoot(path)) {
+    throw StateError('Choose a file or folder to preview.');
+  }
+  if (!File(path).existsSync() && !Directory(path).existsSync()) {
+    throw StateError('That item is no longer there.');
+  }
+  if (Platform.isMacOS || Platform.isWindows) {
+    try {
+      await _channel.invokeMethod<void>('preview', path);
+      return;
+    } on MissingPluginException {
+      // A test or an older build. Fall through to a process.
+    }
+  }
+  if (Platform.isMacOS) {
+    await Process.start('/usr/bin/qlmanage', ['-p', path]);
+    return;
+  }
+  if (Platform.isWindows) {
+    await Process.start('rundll32.exe', ['url.dll,FileProtocolHandler', path]);
+    return;
+  }
+  final result = await Process.run('xdg-open', [path]);
+  if (result.exitCode != 0) {
+    throw StateError(_processError(result, 'Could not preview this item.'));
+  }
+}
+
 Future<void> moveToTrash(String path) async {
   if (isDiskRoot(path)) {
     throw StateError('Unfo will not move an entire disk to the $trashLabel.');
@@ -121,6 +161,33 @@ List<String> showItemsArguments(String path) {
     'array:string:${fileUri(path)}',
     'string:',
   ];
+}
+
+/// Kinds of used space that never appear as files, for the platform in use.
+String unseenCause() {
+  if (Platform.isMacOS) {
+    return 'snapshots, purgeable space, or other volumes on this disk';
+  }
+  if (Platform.isWindows) {
+    return 'restore points or reserved storage';
+  }
+  return 'snapshots or reserved blocks';
+}
+
+/// Used bytes on the volume, or null when the report is missing.
+///
+/// This is capacity minus available space, not the Used column of `df`.
+/// On an APFS startup disk that column is only the sealed system snapshot,
+/// while available space belongs to the whole container. Capacity minus
+/// available is the space the container is using.
+int? volumeUsedBytes(VolumeSpace? volume) {
+  if (volume == null) return null;
+  if (volume.totalBytes <= 0 ||
+      volume.availableBytes < 0 ||
+      volume.availableBytes > volume.totalBytes) {
+    return null;
+  }
+  return volume.totalBytes - volume.availableBytes;
 }
 
 /// Shown when the scan root is a whole disk. Snapshots and purgeable space

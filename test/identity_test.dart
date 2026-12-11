@@ -19,6 +19,29 @@ void main() {
     expect(id.allocatedBytes % 512, 0);
     expect(id.inode, isNot(0));
     expect(measurePath(file.path)!.inode, id.inode);
+    expect(id.modified, isNotNull);
+    expect(
+      id.modified!
+          .toUtc()
+          .difference(file.statSync().modified.toUtc())
+          .inSeconds
+          .abs(),
+      lessThan(2),
+    );
+  });
+
+  test('windows file time counts from 1970', () {
+    const ticks = 116444736000000000;
+    expect(
+      dateFromWindowsFileTime(ticks & 0xffffffff, ticks >> 32),
+      DateTime.utc(1970),
+    );
+    expect(dateFromWindowsFileTime(0, 0), isNull);
+    final later = ticks + 86 * 24 * 60 * 60 * 10000000;
+    expect(
+      dateFromWindowsFileTime(later & 0xffffffff, later >> 32),
+      DateTime.utc(1970, 3, 28),
+    );
   });
 
   test('macOS firmlinks share an inode while keeping both names', () {

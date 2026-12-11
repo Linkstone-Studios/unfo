@@ -18,6 +18,7 @@ class FileNode {
     this.duplicate = false,
     this.synthetic = false,
     this.grouped = false,
+    this.modified,
   });
 
   final String name;
@@ -39,6 +40,10 @@ class FileNode {
   final bool duplicate;
   final bool synthetic;
   final bool grouped;
+
+  /// When this file or package was last changed, in UTC. Folded blocks and
+  /// folders that are only containers leave this null.
+  final DateTime? modified;
   int fileCount;
   int skipCount;
   final FileKind kind;

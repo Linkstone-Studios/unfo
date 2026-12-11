@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -225,5 +226,209 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.root, isNull);
     expect(find.text('Choose a folder'), findsOneWidget);
+  });
+
+  testWidgets('a full trash offers to open it', (tester) async {
+    final controller = ScanController();
+    addTearDown(controller.dispose);
+    final root = FileNode(
+      name: 'notes',
+      path: '/Users/acm/notes',
+      isDirectory: true,
+      size: 10,
+      fileCount: 1,
+      skipCount: 0,
+      kind: FileKind.folder,
+      dominantKind: FileKind.folder,
+      children: [],
+    );
+    controller.root = root;
+    controller.current = root;
+    controller.stack = [root];
+    controller.trashHolding = 4200000000;
+    tester.view.physicalSize = const Size(1280, 840);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildUnfoTheme(),
+        home: HomePage(controller: controller),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('is holding'), findsOneWidget);
+    expect(find.textContaining('Emptying it is what frees'), findsOneWidget);
+    expect(find.text('Open $trashLabel'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a selected picture is shown before it can be trashed', (
+    tester,
+  ) async {
+    final directory = Directory.systemTemp.createTempSync('unfo_preview_');
+    final png = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    );
+    final file = File('${directory.path}/shot.png')..writeAsBytesSync(png);
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+
+    final picture = FileNode(
+      name: 'shot.png',
+      path: file.path,
+      isDirectory: false,
+      size: png.length,
+      fileCount: 1,
+      skipCount: 0,
+      kind: FileKind.image,
+      dominantKind: FileKind.image,
+      children: [],
+    );
+    final root = FileNode(
+      name: 'notes',
+      path: directory.path,
+      isDirectory: true,
+      size: png.length,
+      fileCount: 1,
+      skipCount: 0,
+      kind: FileKind.folder,
+      dominantKind: FileKind.image,
+      children: [picture],
+    );
+    final controller = ScanController();
+    addTearDown(controller.dispose);
+    controller.root = root;
+    controller.current = root;
+    controller.stack = [root];
+    controller.select(picture);
+    tester.view.physicalSize = const Size(1280, 840);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildUnfoTheme(),
+        home: HomePage(controller: controller),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('inline-preview')), findsOneWidget);
+    expect(find.text('Preview'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a finished scan lists the largest files and names junk', (
+    tester,
+  ) async {
+    final root = Directory.systemTemp.createTempSync('unfo_large_');
+    File('${root.path}/movie.mp4').writeAsBytesSync(List<int>.filled(20000, 1));
+    File('${root.path}/setup.dmg').writeAsBytesSync(const [1, 2, 3, 4]);
+    final modules = Directory('${root.path}/node_modules')..createSync();
+    File('${modules.path}/lib.js').writeAsStringSync('module');
+    addTearDown(() {
+      if (root.existsSync()) root.deleteSync(recursive: true);
+    });
+
+    final controller = ScanController();
+    addTearDown(controller.dispose);
+    tester.view.physicalSize = const Size(1280, 840);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildUnfoTheme(),
+        home: HomePage(controller: controller),
+      ),
+    );
+    await tester.runAsync(() => controller.scan(root.path));
+    await tester.pump();
+
+    expect(controller.side, SideView.largest);
+    expect(find.text('Biggest files in this scan'), findsOneWidget);
+    expect(find.text('movie.mp4'), findsOneWidget);
+    expect(
+      find.text(
+        'An installer. If the app is already installed, this file is only the installer.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Project packages. They can be downloaded again.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('movie.mp4'));
+    await tester.pump();
+    expect(controller.selected?.name, 'movie.mp4');
+    expect(controller.side, SideView.largest);
+
+    await tester.tap(find.text('This folder'));
+    await tester.pump();
+    final modulesNode = controller.root!.children.firstWhere(
+      (node) => node.name == 'node_modules',
+    );
+    controller.select(modulesNode);
+    await tester.pump();
+    expect(
+      find.text('Project packages. They can be downloaded again.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a whole disk shows the space the map cannot see', (
+    tester,
+  ) async {
+    final controller = ScanController();
+    addTearDown(controller.dispose);
+    final root = FileNode(
+      name: 'Startup disk',
+      path: '/',
+      isDirectory: true,
+      size: 142000000000,
+      fileCount: 10,
+      skipCount: 4,
+      kind: FileKind.folder,
+      dominantKind: FileKind.folder,
+      children: [],
+    );
+    controller.root = root;
+    controller.current = root;
+    controller.stack = [root];
+    controller.skippedSeen = 4;
+    controller.volume = const VolumeSpace(
+      totalBytes: 500000000000,
+      availableBytes: 320000000000,
+    );
+    tester.view.physicalSize = const Size(1280, 840);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildUnfoTheme(),
+        home: HomePage(controller: controller),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.textContaining('is on the disk and not in this map'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('could not be read'), findsWidgets);
+    expect(find.textContaining('on disk'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    controller.scanning = true;
+    controller.notifyListeners();
+    await tester.pump();
+    expect(find.textContaining('on disk'), findsNothing);
+    expect(find.textContaining('free'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

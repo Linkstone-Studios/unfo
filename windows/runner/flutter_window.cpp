@@ -120,10 +120,6 @@ void RegisterHostChannel(flutter::BinaryMessenger* messenger) {
   channel->SetMethodCallHandler(
       [](const flutter::MethodCall<flutter::EncodableValue>& call,
          std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
-        if (call.method_name() != "moveToTrash") {
-          result->NotImplemented();
-          return;
-        }
         const auto* arguments = call.arguments();
         const auto* path = arguments == nullptr
                                ? nullptr
@@ -132,12 +128,27 @@ void RegisterHostChannel(flutter::BinaryMessenger* messenger) {
           result->Error("bad_args", "Expected a file path.");
           return;
         }
-        std::wstring from = Utf16FromUtf8(*path);
-        if (from.empty()) {
+        std::wstring wide = Utf16FromUtf8(*path);
+        if (wide.empty()) {
           result->Error("bad_args", "Could not read that path.");
           return;
         }
-        const std::string error = RecycleItem(from);
+        if (call.method_name() == "preview") {
+          const INT_PTR code = reinterpret_cast<INT_PTR>(::ShellExecuteW(
+              nullptr, L"open", NormalizeSlashes(wide).c_str(), nullptr,
+              nullptr, SW_SHOWNORMAL));
+          if (code <= 32) {
+            result->Error("preview_failed", "Could not open that item.");
+            return;
+          }
+          result->Success();
+          return;
+        }
+        if (call.method_name() != "moveToTrash") {
+          result->NotImplemented();
+          return;
+        }
+        const std::string error = RecycleItem(wide);
         if (!error.empty()) {
           result->Error("trash_failed", error);
           return;

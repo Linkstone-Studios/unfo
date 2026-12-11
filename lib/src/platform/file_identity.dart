@@ -15,6 +15,7 @@ class FileIdentity {
     required this.inode,
     required this.allocatedBytes,
     required this.logicalBytes,
+    this.modified,
   });
 
   final int device;
@@ -22,7 +23,27 @@ class FileIdentity {
   final int allocatedBytes;
   final int logicalBytes;
 
+  /// When the file was last changed, in UTC. Null when the clock was missing.
+  final DateTime? modified;
+
   bool get canDedupe => inode != 0;
+}
+
+/// UTC time from a Unix `timespec` second count. Zero and negative clocks are
+/// missing, not a real change in 1970.
+DateTime? dateFromUnixSeconds(int seconds) {
+  if (seconds <= 0) return null;
+  return DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
+}
+
+/// UTC time from a Windows `FILETIME`, which counts 100-nanosecond ticks
+/// since 1601-01-01.
+DateTime? dateFromWindowsFileTime(int low, int high) {
+  final ticks = (high.toUnsigned(32) << 32) | low.toUnsigned(32);
+  const unixEpochTicks = 116444736000000000;
+  if (ticks < unixEpochTicks) return null;
+  final micros = (ticks - unixEpochTicks) ~/ 10;
+  return DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
 }
 
 /// `lstat` (or `GetFileInformationByHandle`) for [path]. Null when the file
@@ -79,11 +100,15 @@ FileIdentity? _measurePosix(String path) {
     final inode = _u64(buffer, 8);
     final logical = _i64(buffer, mac ? 96 : 48);
     final blocks = _i64(buffer, mac ? 104 : 64);
+    // macOS `st_mtimespec.tv_sec` is at 48. glibc `st_mtim.tv_sec` is at 88
+    // on x86_64 and aarch64, after `st_blocks` at 64.
+    final seconds = _timespecSeconds(buffer, mac ? 48 : 88);
     return FileIdentity(
       device: device,
       inode: inode,
       allocatedBytes: blocks * 512,
       logicalBytes: logical,
+      modified: dateFromUnixSeconds(seconds),
     );
   } finally {
     calloc.free(name);
@@ -91,8 +116,14 @@ FileIdentity? _measurePosix(String path) {
   }
 }
 
-int _u32(Pointer<Uint8> raw, int offset) =>
-    (raw + offset).cast<Uint32>().value;
+int _timespecSeconds(Pointer<Uint8> raw, int offset) {
+  final low = _u32(raw, offset).toUnsigned(32);
+  final high = _u32(raw, offset + 4).toUnsigned(32);
+  if (high >= 0x80000000) return 0;
+  return (high << 32) | low;
+}
+
+int _u32(Pointer<Uint8> raw, int offset) => (raw + offset).cast<Uint32>().value;
 
 int _u64(Pointer<Uint8> raw, int offset) =>
     (raw + offset).cast<Uint64>().value.toUnsigned(64);
@@ -276,6 +307,7 @@ FileIdentity? _measureWindows(String path) {
       inode: index,
       allocatedBytes: allocated,
       logicalBytes: logical,
+      modified: dateFromWindowsFileTime(info.ref.writeLow, info.ref.writeHigh),
     );
   } finally {
     if (!_isInvalidHandle(handle)) _closeHandle!(handle);

@@ -8,10 +8,15 @@ import 'package:flutter/services.dart';
 import '../format.dart';
 import '../models/file_kind.dart';
 import '../models/file_node.dart';
+import '../models/large_file.dart';
+import '../models/space_gap.dart';
+import '../paths.dart';
 import '../platform/host_actions.dart';
+import '../platform/trash_holding.dart';
 import '../state/scan_controller.dart';
 import '../theme.dart';
 import 'inspector_pane.dart';
+import 'preview_target.dart';
 import 'stamp.dart';
 import 'treemap_view.dart';
 import 'welcome_view.dart';
@@ -34,12 +39,18 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onController);
+    _searchFocus.addListener(_onSearchFocus);
+  }
+
+  void _onSearchFocus() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
     widget.controller.removeListener(_onController);
+    _searchFocus.removeListener(_onSearchFocus);
     _search.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -52,6 +63,8 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final spaceBanner = _spaceBanner(controller);
+    final trashBytes = _trashBannerBytes(controller);
     return Scaffold(
       body: CallbackShortcuts(
         bindings: {
@@ -63,6 +76,8 @@ class _HomePageState extends State<HomePage> {
               _searchFocus.requestFocus,
           const SingleActivator(LogicalKeyboardKey.keyF, control: true):
               _searchFocus.requestFocus,
+          if (!_searchFocus.hasFocus)
+            const SingleActivator(LogicalKeyboardKey.space): _previewSelection,
         },
         child: Focus(
           autofocus: true,
@@ -102,9 +117,8 @@ class _HomePageState extends State<HomePage> {
                       _Banner(message: controller.error!),
                     if (!controller.scanning && controller.skippedSeen > 0)
                       _SkipBanner(controller: controller),
-                    if (controller.root != null &&
-                        hiddenSpaceNote(controller.root!.path) != null)
-                      _Banner(message: hiddenSpaceNote(controller.root!.path)!),
+                    if (spaceBanner != null) _Banner(message: spaceBanner),
+                    if (trashBytes != null) _TrashBanner(bytes: trashBytes),
                     if (controller.linksSeen > 0)
                       _Banner(
                         message:
@@ -126,8 +140,11 @@ class _HomePageState extends State<HomePage> {
                           final inspector = InspectorPane(
                             controller: controller,
                             onTrash: _trash,
+                            onTrashFile: _trashFile,
                             onFocus: controller.focus,
                             onReveal: _reveal,
+                            onRevealPath: _revealPath,
+                            onPreview: _previewPath,
                             onCopy: _copy,
                             onShowHit: controller.showHit,
                           );
@@ -172,6 +189,7 @@ class _HomePageState extends State<HomePage> {
       onSelect: controller.select,
       onOpen: controller.focus,
       onReveal: _reveal,
+      onPreview: _previewNode,
       onCopy: _copy,
       onTrash: _trash,
     );
@@ -216,7 +234,11 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     final selected = widget.controller.selected;
-    if (selected == null) return;
+    if (selected == null) {
+      final file = widget.controller.highlightedFile;
+      if (file != null) _revealPath(file.path);
+      return;
+    }
     if (selected.isDirectory && selected.hasChildren) {
       widget.controller.focus(selected);
       return;
@@ -269,14 +291,37 @@ class _HomePageState extends State<HomePage> {
     return widget.controller.scan(path);
   }
 
-  Future<void> _trash(FileNode node) async {
+  Future<void> _trashFile(LargeFile file) {
+    return _confirmTrash(
+      name: file.name,
+      path: file.path,
+      size: file.size,
+      move: () => widget.controller.moveLargeToTrash(file),
+    );
+  }
+
+  Future<void> _trash(FileNode node) {
+    return _confirmTrash(
+      name: node.name,
+      path: node.path,
+      size: node.size,
+      move: () => widget.controller.moveNodeToTrash(node),
+    );
+  }
+
+  Future<void> _confirmTrash({
+    required String name,
+    required String path,
+    required int size,
+    required Future<String?> Function() move,
+  }) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: Text('Move “${node.name}” to the $trashLabel?'),
+          title: Text('Move “$name” to the $trashLabel?'),
           content: Text(
-            '${formatBytes(node.size)} will leave its current folder and sit in the $trashLabel until you empty it.\n\n${node.path}',
+            '${formatBytes(size)} will leave its current folder and sit in the $trashLabel until you empty it.\n\n$path',
           ),
           actions: [
             TextButton(
@@ -299,18 +344,45 @@ class _HomePageState extends State<HomePage> {
       },
     );
     if (confirmed != true || !mounted) return;
-    final error = await widget.controller.moveNodeToTrash(node);
+    final error = await move();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(error ?? 'Moved ${node.name} to the $trashLabel.'),
-      ),
+      SnackBar(content: Text(error ?? 'Moved $name to the $trashLabel.')),
     );
   }
 
-  Future<void> _reveal(FileNode node) async {
+  void _previewSelection() {
+    final controller = widget.controller;
+    final listing = controller.side == SideView.largest;
+    final path = previewTarget(
+      listing: listing,
+      listed: listing ? controller.highlightedFile : null,
+      displayed: listing
+          ? controller.selected
+          : controller.hovered ?? controller.selected,
+    );
+    if (path == null) return;
+    _previewPath(path);
+  }
+
+  Future<void> _previewNode(FileNode node) =>
+      _previewPath(actionablePath(node));
+
+  Future<void> _previewPath(String path) async {
     try {
-      await revealInFileManager(actionablePath(node));
+      await previewItem(path);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('$error')));
+    }
+  }
+
+  Future<void> _reveal(FileNode node) => _revealPath(actionablePath(node));
+
+  Future<void> _revealPath(String path) async {
+    try {
+      await revealInFileManager(path);
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -358,6 +430,11 @@ class _Toolbar extends StatelessWidget {
     final bytes = controller.scanning
         ? controller.bytesSeen
         : controller.root?.size ?? 0;
+    final rootPath = controller.root?.path;
+    final diskUsed =
+        !controller.scanning && rootPath != null && isDiskRoot(rootPath)
+        ? volumeUsedBytes(volume)
+        : null;
     return DecoratedBox(
       decoration: const BoxDecoration(
         color: UnfoColors.paper,
@@ -373,6 +450,7 @@ class _Toolbar extends StatelessWidget {
               files: files,
               bytes: bytes,
               freeBytes: volume?.availableBytes,
+              diskUsed: diskUsed,
             );
           },
         ),
@@ -386,6 +464,7 @@ class _Toolbar extends StatelessWidget {
     required int files,
     required int bytes,
     required int? freeBytes,
+    required int? diskUsed,
   }) {
     return Row(
       children: [
@@ -429,6 +508,7 @@ class _Toolbar extends StatelessWidget {
           files: files,
           bytes: bytes,
           freeBytes: freeBytes,
+          diskUsed: diskUsed,
           width: _countSlotWidth(context, rowWidth),
         ),
         const SizedBox(width: 12),
@@ -449,7 +529,7 @@ class _Toolbar extends StatelessWidget {
                 ),
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Names, videos, >500mb',
+                  hintText: 'Names, >500mb, older than 1 year',
                   hintStyle: const TextStyle(
                     fontFamily: 'Outfit',
                     color: UnfoColors.faint,
@@ -533,12 +613,14 @@ class _CountLabel extends StatelessWidget {
     required this.files,
     required this.bytes,
     required this.freeBytes,
+    required this.diskUsed,
     required this.width,
   });
 
   final int files;
   final int bytes;
   final int? freeBytes;
+  final int? diskUsed;
   final double width;
 
   static const style = TextStyle(
@@ -562,7 +644,8 @@ class _CountLabel extends StatelessWidget {
     for (final unit in ['B', 'KB', 'MB', 'GB', 'TB', 'PB']) {
       final painter = TextPainter(
         text: TextSpan(
-          text: '8,888,888,888 files · 88.8 $unit · 88.8 $unit free',
+          text:
+              '8,888,888,888 files · 888.8 $unit mapped · 888.8 $unit on disk',
           style: style,
         ),
         maxLines: 1,
@@ -578,11 +661,16 @@ class _CountLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final free = freeBytes == null ? '' : ' · ${formatBytes(freeBytes!)} free';
+    final counted = '${formatCount(files)} files · ${formatBytes(bytes)}';
+    final summary = diskUsed == null
+        ? (freeBytes == null
+              ? counted
+              : '$counted · ${formatBytes(freeBytes!)} free')
+        : '$counted mapped · ${formatBytes(diskUsed!)} on disk';
     return SizedBox(
       width: width,
       child: Text(
-        '${formatCount(files)} files · ${formatBytes(bytes)}$free',
+        summary,
         maxLines: 1,
         softWrap: false,
         overflow: TextOverflow.ellipsis,
@@ -682,6 +770,70 @@ class _ProgressStrip extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Trash worth mentioning. A few kilobytes are not a reason for a banner.
+const _trashBannerFloor = 1000 * 1000;
+
+int? _trashBannerBytes(ScanController controller) {
+  final bytes = controller.trashHolding;
+  if (bytes == null || bytes < _trashBannerFloor) return null;
+  return bytes;
+}
+
+String? _spaceBanner(ScanController controller) {
+  final root = controller.root;
+  if (root == null || !isDiskRoot(root.path)) return null;
+  final volume = controller.volume;
+  if (controller.scanning || volume == null) return hiddenSpaceNote(root.path);
+  final gap = measureSpaceGap(
+    scanned: root.size,
+    totalBytes: volume.totalBytes,
+    availableBytes: volume.availableBytes,
+  );
+  if (gap == null) return null;
+  return spaceGapText(
+    gap,
+    skipped: controller.skippedSeen > 0,
+    cause: unseenCause(),
+  );
+}
+
+class _TrashBanner extends StatelessWidget {
+  const _TrashBanner({required this.bytes});
+
+  final int bytes;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      color: UnfoColors.inset,
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              'The $trashLabel is holding ${formatBytes(bytes)}. Emptying it is what frees that space.',
+              style: const TextStyle(color: UnfoColors.muted, fontSize: 12),
+            ),
+          ),
+          TextButton(
+            onPressed: () async {
+              try {
+                await openTrash();
+              } catch (error) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(SnackBar(content: Text('$error')));
+              }
+            },
+            child: Text('Open $trashLabel'),
+          ),
+        ],
+      ),
     );
   }
 }

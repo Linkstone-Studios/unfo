@@ -31,6 +31,24 @@ String formatPercent(int part, int whole) {
   return '<0.1%';
 }
 
+/// How long ago [modified] was, relative to [now].
+///
+/// An unreadable time returns an empty string.
+String formatChanged(DateTime? modified, {DateTime? now}) {
+  if (modified == null) return '';
+  final clock = now ?? DateTime.now();
+  final days = clock.difference(modified).inDays;
+  if (days < 1) return 'Changed today';
+  if (days == 1) return 'Changed yesterday';
+  if (days < 45) return 'Changed $days days ago';
+  final months = days ~/ 30;
+  if (months < 24) {
+    return 'Changed $months ${months == 1 ? 'month' : 'months'} ago';
+  }
+  final years = days ~/ 365;
+  return 'Changed $years ${years == 1 ? 'year' : 'years'} ago';
+}
+
 String tailPath(String path, [int max = 96]) {
   if (path.length <= max) return path;
   return '…${path.substring(path.length - (max - 1))}';

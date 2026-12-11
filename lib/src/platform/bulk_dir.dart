@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import 'file_identity.dart';
+
 /// One name from a macOS `getattrlistbulk` read.
 class BulkEntry {
   const BulkEntry({
@@ -15,6 +17,7 @@ class BulkEntry {
     required this.allocatedBytes,
     required this.logicalBytes,
     required this.failed,
+    this.modified,
   });
 
   final String name;
@@ -24,6 +27,9 @@ class BulkEntry {
   final int allocatedBytes;
   final int logicalBytes;
   final bool failed;
+
+  /// When the item was last changed, in UTC.
+  final DateTime? modified;
 }
 
 enum BulkKind { file, directory, link, other }
@@ -35,6 +41,7 @@ const _attrName = 0x00000001;
 const _attrDev = 0x00000002;
 const _attrObjType = 0x00000008;
 const _attrFileId = 0x02000000;
+const _attrModTime = 0x00000400;
 const _attrError = 0x20000000;
 const _attrReturned = 0x80000000;
 const _attrAlloc = 0x00000004;
@@ -152,6 +159,7 @@ bool _bind() {
         _attrDev |
         _attrObjType |
         _attrFileId |
+        _attrModTime |
         _attrError;
     attrs.cast<Uint32>()[4] = _attrAlloc | _attrData;
     _attrs = attrs;
@@ -233,6 +241,11 @@ BulkEntry? _readRecord(Pointer<Uint8> buffer, int base) {
     objType = _u32(buffer, cursor);
     cursor += 4;
   }
+  DateTime? modified;
+  if (common & _attrModTime != 0) {
+    modified = dateFromUnixSeconds(_timespecSeconds(buffer, cursor));
+    cursor += 16;
+  }
   var inode = 0;
   if (common & _attrFileId != 0) {
     inode = _u64(buffer, cursor);
@@ -255,7 +268,15 @@ BulkEntry? _readRecord(Pointer<Uint8> buffer, int base) {
     allocatedBytes: allocated,
     logicalBytes: logical,
     failed: failed,
+    modified: modified,
   );
+}
+
+int _timespecSeconds(Pointer<Uint8> buffer, int offset) {
+  final low = _u32(buffer, offset).toUnsigned(32);
+  final high = _u32(buffer, offset + 4).toUnsigned(32);
+  if (high >= 0x80000000) return 0;
+  return (high << 32) | low;
 }
 
 BulkKind _kind(int objType) {

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:unfo/src/models/file_kind.dart';
 import 'package:unfo/src/models/file_node.dart';
@@ -263,6 +264,119 @@ void main() {
     if (linked.exitCode == 0) {
       expect(_countDuplicates(walked.root), _countDuplicates(measured.root));
     }
+  });
+
+  test('largest files include one the map folded into smaller files', () async {
+    for (final name in ['a.txt', 'b.txt', 'c.txt', 'd.txt']) {
+      File('${root.path}/$name').writeAsStringSync(name);
+    }
+    const sizes = {'a.txt': 10, 'b.txt': 40, 'c.txt': 30, 'd.txt': 20};
+    var inode = 1;
+    final outcome = await scanPath(
+      root.path,
+      childLimit: 3,
+      measure: (path) {
+        final name = basename(path);
+        final size = sizes[name] ?? 0;
+        return FileIdentity(
+          device: 1,
+          inode: inode++,
+          allocatedBytes: size,
+          logicalBytes: size,
+        );
+      },
+    );
+    expect(outcome.largest.map((file) => file.name), [
+      'b.txt',
+      'c.txt',
+      'd.txt',
+      'a.txt',
+    ]);
+    expect(outcome.root.children.where((node) => node.synthetic), hasLength(1));
+    expect(outcome.largest.first.modified, isNotNull);
+  });
+
+  test('a package is listed once and the files inside it are not', () async {
+    final app = Directory('${root.path}/Editor.app')..createSync();
+    File('${app.path}/huge.bin').writeAsBytesSync(const [1, 2, 3]);
+    File('${root.path}/note.txt').writeAsStringSync('n');
+    final inodes = <String, int>{};
+    var next = 1;
+    final outcome = await scanPath(
+      root.path,
+      measure: (path) {
+        final name = basename(path);
+        final size = name == 'huge.bin'
+            ? 5000
+            : name == 'note.txt'
+            ? 20
+            : 0;
+        return FileIdentity(
+          device: 3,
+          inode: inodes.putIfAbsent(path, () => next++),
+          allocatedBytes: size,
+          logicalBytes: size,
+        );
+      },
+    );
+    expect(outcome.largest.map((file) => file.name), [
+      'Editor.app',
+      'note.txt',
+    ]);
+    expect(outcome.largest.first.isDirectory, isTrue);
+    expect(outcome.largest.first.size, 5000);
+  });
+
+  test('trashing a listed file removes it from the list and the map', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('com.unfo/host');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'moveToTrash') {
+            final path = call.arguments as String;
+            final file = File(path);
+            if (file.existsSync()) file.deleteSync();
+          }
+          return null;
+        });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+    final file = File('${root.path}/big.bin')
+      ..writeAsBytesSync(List<int>.filled(4000, 7));
+    File('${root.path}/small.txt').writeAsStringSync('x');
+    final controller = ScanController();
+    addTearDown(controller.dispose);
+    await controller.scan(root.path);
+    final listed = controller.largest.singleWhere(
+      (item) => item.name == 'big.bin',
+    );
+    final before = controller.root!.size;
+    expect(await controller.moveLargeToTrash(listed), isNull);
+    expect(
+      controller.largest.map((item) => item.name),
+      isNot(contains('big.bin')),
+    );
+    expect(controller.root!.size, lessThan(before));
+    expect(file.existsSync(), isFalse);
+  });
+
+  test('a file remembers when it was changed', () async {
+    final file = File('${root.path}/note.txt')..writeAsStringSync('hello');
+    final outcome = await scanPath(root.path);
+    final node = outcome.root.children.singleWhere(
+      (item) => item.name == 'note.txt',
+    );
+    expect(node.modified, isNotNull);
+    expect(
+      node.modified!
+          .toUtc()
+          .difference(file.statSync().modified.toUtc())
+          .inSeconds
+          .abs(),
+      lessThan(2),
+    );
   });
 
   test('the ledger counts each inode once', () {

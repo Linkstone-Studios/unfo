@@ -24,6 +24,7 @@ class TreemapView extends StatefulWidget {
     required this.onSelect,
     required this.onOpen,
     required this.onReveal,
+    required this.onPreview,
     required this.onCopy,
     required this.onTrash,
   });
@@ -41,6 +42,7 @@ class TreemapView extends StatefulWidget {
   final ValueChanged<FileNode?> onSelect;
   final ValueChanged<FileNode> onOpen;
   final ValueChanged<FileNode> onReveal;
+  final ValueChanged<FileNode> onPreview;
   final ValueChanged<FileNode> onCopy;
   final Future<void> Function(FileNode node) onTrash;
 
@@ -537,6 +539,8 @@ class _TreemapViewState extends State<TreemapView>
       position: position,
       color: UnfoColors.raised,
       items: [
+        if (!hit.node.synthetic)
+          const PopupMenuItem(value: 'preview', child: Text('Preview')),
         PopupMenuItem(value: 'reveal', child: Text(revealLabel())),
         if (hit.node.isDirectory && hit.node.hasChildren)
           const PopupMenuItem(value: 'focus', child: Text('Open')),
@@ -549,6 +553,8 @@ class _TreemapViewState extends State<TreemapView>
     switch (choice) {
       case 'focus':
         widget.onOpen(hit.node);
+      case 'preview':
+        widget.onPreview(hit.node);
       case 'reveal':
         widget.onReveal(hit.node);
       case 'copy':
@@ -615,7 +621,14 @@ class _TreemapViewState extends State<TreemapView>
         !tile.reservesHeader &&
         rect.width >= 140 &&
         rect.height >= 58) {
-      _denomination(canvas, rect, name, formatBytes(tile.node.size), ink, travel);
+      _denomination(
+        canvas,
+        rect,
+        name,
+        formatBytes(tile.node.size),
+        ink,
+        travel,
+      );
       canvas.restore();
       return;
     }

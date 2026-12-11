@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import '../models/file_kind.dart';
 import '../models/file_node.dart';
+import '../models/large_file.dart';
 import '../paths.dart';
 import '../platform/bulk_dir.dart';
 import '../platform/file_identity.dart';
@@ -38,6 +39,7 @@ class ScanDoneMessage {
     required this.samples,
     required this.files,
     required this.bytes,
+    required this.largest,
   });
 
   final int links;
@@ -45,6 +47,7 @@ class ScanDoneMessage {
   final List<String> samples;
   final int files;
   final int bytes;
+  final List<LargeFile> largest;
 }
 
 class ScanFailedMessage {
@@ -66,6 +69,7 @@ class ScanOutcome {
     required this.samples,
     required this.files,
     required this.bytes,
+    required this.largest,
   });
 
   final FileNode root;
@@ -74,6 +78,7 @@ class ScanOutcome {
   final List<String> samples;
   final int files;
   final int bytes;
+  final List<LargeFile> largest;
 }
 
 class ScanException implements Exception {
@@ -122,6 +127,7 @@ Future<void> scanIsolate(ScanStart start) async {
         samples: outcome.samples,
         files: outcome.files,
         bytes: outcome.bytes,
+        largest: outcome.largest,
       ),
     );
   } catch (error) {
@@ -142,6 +148,7 @@ Future<ScanOutcome> scanPath(
   final read = measure ?? measurePath;
   final bulk = measure == null && Platform.isMacOS;
   final ledger = ScanLedger();
+  final largest = LargestKeeper();
   final counters = _Counters()..current = path;
   ledger.claimDirectory(_identity(path, read));
   final root = FileNode(
@@ -165,11 +172,15 @@ Future<ScanOutcome> scanPath(
     path,
     read,
     childLimit,
+    largest,
     bulk: bulk,
     holdChildren: true,
     rootLevel: true,
+    insidePackage: false,
   );
   _emit(counters, onProgress, force: true);
+  final files = largest.finish();
+  _stampModified(files);
   return ScanOutcome(
     root: root,
     links: counters.links,
@@ -177,7 +188,18 @@ Future<ScanOutcome> scanPath(
     samples: counters.samples,
     files: counters.files,
     bytes: counters.bytes,
+    largest: files,
   );
+}
+
+void _stampModified(List<LargeFile> files) {
+  for (final file in files) {
+    try {
+      file.modified = FileStat.statSync(file.path).modified;
+    } catch (_) {
+      file.modified = null;
+    }
+  }
 }
 
 /// Keeps the largest children and folds the rest into one block so a wide
@@ -239,10 +261,12 @@ Future<void> _fill(
   void Function(FileNode node)? onChild,
   String scanRoot,
   FileMeasure measure,
-  int childLimit, {
+  int childLimit,
+  LargestKeeper largest, {
   required bool bulk,
   required bool holdChildren,
   required bool rootLevel,
+  required bool insidePackage,
 }) async {
   if (_isVirtual(node.path, scanRoot)) {
     _skip(counters, node.path);
@@ -266,8 +290,10 @@ Future<void> _fill(
             scanRoot,
             measure,
             childLimit,
+            largest,
             bulk: true,
             holdChildren: holdChildren,
+            insidePackage: insidePackage,
           );
           if (child == null) continue;
           _account(node, child, keeper);
@@ -304,10 +330,20 @@ Future<void> _fill(
             scanRoot,
             measure,
             childLimit,
+            largest,
             bulk: false,
             holdChildren: holdChildren,
+            insidePackage: insidePackage,
           )
-        : _nodeFromListed(entity, ledger, counters, onProgress, measure);
+        : _nodeFromListed(
+            entity,
+            ledger,
+            counters,
+            onProgress,
+            measure,
+            largest,
+            insidePackage: insidePackage,
+          );
     if (child == null) continue;
     _account(node, child, keeper);
     if (rootLevel) onChild?.call(child);
@@ -345,7 +381,9 @@ FileNode? _nodeFromListed(
   _Counters counters,
   void Function(ScanProgressMessage message)? onProgress,
   FileMeasure measure,
-) {
+  LargestKeeper largest, {
+  required bool insidePackage,
+}) {
   if (entity is Link) {
     counters.links++;
     return null;
@@ -379,6 +417,8 @@ FileNode? _nodeFromListed(
     ledger: ledger,
     counters: counters,
     onProgress: onProgress,
+    largest: largest,
+    insidePackage: insidePackage,
   );
 }
 
@@ -390,9 +430,11 @@ Future<FileNode?> _nodeFromBulk(
   void Function(ScanProgressMessage message)? onProgress,
   String scanRoot,
   FileMeasure measure,
-  int childLimit, {
+  int childLimit,
+  LargestKeeper largest, {
   required bool bulk,
   required bool holdChildren,
+  required bool insidePackage,
 }) async {
   final path = _join(parent, entry.name);
   counters.current = path;
@@ -413,12 +455,15 @@ Future<FileNode?> _nodeFromBulk(
         inode: entry.inode,
         allocatedBytes: entry.allocatedBytes,
         logicalBytes: entry.logicalBytes,
+        modified: entry.modified,
       ),
       logical: entry.logicalBytes,
       allocated: entry.allocatedBytes,
       ledger: ledger,
       counters: counters,
       onProgress: onProgress,
+      largest: largest,
+      insidePackage: insidePackage,
     );
   }
   return _scanDirectory(
@@ -429,13 +474,16 @@ Future<FileNode?> _nodeFromBulk(
     scanRoot,
     measure,
     childLimit,
+    largest,
     bulk: bulk,
     holdChildren: holdChildren,
+    insidePackage: insidePackage,
     known: FileIdentity(
       device: entry.device,
       inode: entry.inode,
       allocatedBytes: entry.allocatedBytes,
       logicalBytes: entry.logicalBytes,
+      modified: entry.modified,
     ),
   );
 }
@@ -449,6 +497,8 @@ FileNode _fileNode({
   required ScanLedger ledger,
   required _Counters counters,
   required void Function(ScanProgressMessage message)? onProgress,
+  required LargestKeeper largest,
+  required bool insidePackage,
 }) {
   final counted = ledger.claimFile(id);
   final duplicate = !counted && id != null && id.canDedupe;
@@ -456,7 +506,7 @@ FileNode _fileNode({
   counters.bytes += duplicate ? 0 : allocated;
   _emit(counters, onProgress);
   final kind = kindForName(name, isDirectory: false);
-  return FileNode(
+  final node = FileNode(
     name: name,
     path: path,
     isDirectory: false,
@@ -469,7 +519,20 @@ FileNode _fileNode({
     kind: kind,
     dominantKind: kind,
     children: [],
+    modified: id?.modified,
   );
+  if (!insidePackage) {
+    largest.consider(
+      name: name,
+      path: path,
+      size: node.size,
+      logicalSize: logical,
+      kind: kind,
+      isDirectory: false,
+      modified: node.modified,
+    );
+  }
+  return node;
 }
 
 Future<FileNode?> _scanDirectory(
@@ -479,9 +542,11 @@ Future<FileNode?> _scanDirectory(
   void Function(ScanProgressMessage message)? onProgress,
   String scanRoot,
   FileMeasure measure,
-  int childLimit, {
+  int childLimit,
+  LargestKeeper largest, {
   required bool bulk,
   required bool holdChildren,
+  required bool insidePackage,
   FileIdentity? known,
 }) async {
   final id = known ?? _identity(path, measure);
@@ -499,6 +564,7 @@ Future<FileNode?> _scanDirectory(
     dominantKind: FileKind.folder,
     children: [],
     grouped: grouped,
+    modified: id?.modified,
   );
   counters.current = path;
   _emit(counters, onProgress);
@@ -511,10 +577,24 @@ Future<FileNode?> _scanDirectory(
     scanRoot,
     measure,
     childLimit,
+    largest,
     bulk: bulk,
     holdChildren: holdChildren && !grouped,
     rootLevel: false,
+    insidePackage: insidePackage || grouped,
   );
+  if (grouped && !insidePackage && node.size > 0) {
+    largest.consider(
+      name: node.name,
+      path: node.path,
+      size: node.size,
+      logicalSize: node.logicalSize,
+      kind: node.kind,
+      isDirectory: true,
+      fileCount: node.fileCount,
+      modified: node.modified,
+    );
+  }
   return node;
 }
 

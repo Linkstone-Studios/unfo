@@ -18,6 +18,8 @@ class ParsedQuery {
     required this.maxSize,
     required this.emptyOnly,
     required this.hiddenOnly,
+    required this.olderThan,
+    required this.newerThan,
   });
 
   final List<String> names;
@@ -28,6 +30,14 @@ class ParsedQuery {
   final bool emptyOnly;
   final bool hiddenOnly;
 
+  /// A file must have been changed before this instant.
+  final DateTime? olderThan;
+
+  /// A file must have been changed after this instant.
+  final DateTime? newerThan;
+
+  bool get asksAge => olderThan != null || newerThan != null;
+
   bool get isEmpty =>
       names.isEmpty &&
       kinds.isEmpty &&
@@ -35,9 +45,11 @@ class ParsedQuery {
       minSize == null &&
       maxSize == null &&
       !emptyOnly &&
-      !hiddenOnly;
+      !hiddenOnly &&
+      !asksAge;
 
   bool matches(FileNode node) {
+    if (asksAge && !_ageMatches(node)) return false;
     if (emptyOnly && !node.isLogicallyEmpty) return false;
     if (hiddenOnly && !node.name.startsWith('.')) return false;
     if (minSize != null && node.shownBytes < minSize!) return false;
@@ -61,6 +73,16 @@ class ParsedQuery {
     for (final name in names) {
       if (!node.name.toLowerCase().contains(name)) return false;
     }
+    return true;
+  }
+
+  bool _ageMatches(FileNode node) {
+    if (node.synthetic) return false;
+    if (node.isDirectory && !node.grouped) return false;
+    final modified = node.modified;
+    if (modified == null) return false;
+    if (olderThan != null && !modified.isBefore(olderThan!)) return false;
+    if (newerThan != null && !modified.isAfter(newerThan!)) return false;
     return true;
   }
 }
@@ -87,7 +109,8 @@ class SearchSnapshot {
   int get omitted => matchCount - shown.length;
 }
 
-ParsedQuery parseQuery(String raw) {
+ParsedQuery parseQuery(String raw, {DateTime? now}) {
+  final clock = now ?? DateTime.now();
   final names = <String>[];
   final kinds = <KindTerm>[];
   String? extension;
@@ -95,6 +118,8 @@ ParsedQuery parseQuery(String raw) {
   int? maxSize;
   var emptyOnly = false;
   var hiddenOnly = false;
+  DateTime? olderThan;
+  DateTime? newerThan;
 
   for (final token in _tokenize(_normalize(raw))) {
     if (token.isEmpty) continue;
@@ -118,6 +143,17 @@ ParsedQuery parseQuery(String raw) {
         minSize = _max(minSize, bytes + 1);
       } else {
         minSize = _max(minSize, bytes);
+      }
+      continue;
+    }
+    final age = _age.firstMatch(token);
+    if (age != null) {
+      final days = int.parse(age.group(2)!);
+      final cutoff = clock.subtract(Duration(days: days));
+      if (age.group(1) == '>') {
+        olderThan = _earlier(olderThan, cutoff);
+      } else {
+        newerThan = _later(newerThan, cutoff);
       }
       continue;
     }
@@ -161,6 +197,8 @@ ParsedQuery parseQuery(String raw) {
     maxSize: maxSize,
     emptyOnly: emptyOnly,
     hiddenOnly: hiddenOnly,
+    olderThan: olderThan,
+    newerThan: newerThan,
   );
 }
 
@@ -168,8 +206,9 @@ SearchSnapshot? searchTree({
   required FileNode scope,
   required int scanSize,
   required String rawQuery,
+  DateTime? now,
 }) {
-  final query = parseQuery(rawQuery);
+  final query = parseQuery(rawQuery, now: now);
   if (query.isEmpty) return null;
 
   final hits = <FileNode>[];
@@ -260,6 +299,33 @@ String _summary({
   return '$noun · ${formatBytes(totalBytes)} · $ofFolder of this folder$ofScan';
 }
 
+final _agePhrase = RegExp(
+  r'\b(older than|newer than|unchanged for|not changed in|not changed for)\s+(a|an|\d+)\s+(day|days|week|weeks|month|months|year|years)\b',
+);
+final _age = RegExp(r'^age([<>])(\d+)d$');
+
+int _dayCount(String unit) {
+  switch (unit) {
+    case 'week':
+    case 'weeks':
+      return 7;
+    case 'month':
+    case 'months':
+      return 30;
+    case 'year':
+    case 'years':
+      return 365;
+    default:
+      return 1;
+  }
+}
+
+DateTime _earlier(DateTime? current, DateTime next) =>
+    current == null || next.isBefore(current) ? next : current;
+
+DateTime _later(DateTime? current, DateTime next) =>
+    current == null || next.isAfter(current) ? next : current;
+
 final _size = RegExp(
   r'^(>=|<=|>|<)?(\d+(?:\.\d+)?)(bytes|kb|mb|gb|tb|kib|mib|gib|tib|b)$',
 );
@@ -269,6 +335,21 @@ final _range = RegExp(
 
 String _normalize(String input) {
   var text = input.trim().toLowerCase();
+  text = text.replaceAllMapped(_agePhrase, (match) {
+    final word = match.group(1)!;
+    final countWord = match.group(2)!;
+    final unit = match.group(3)!;
+    final count = countWord == 'a' || countWord == 'an'
+        ? 1
+        : int.parse(countWord);
+    final days = count * _dayCount(unit);
+    final older =
+        word == 'older than' ||
+        word == 'unchanged for' ||
+        word == 'not changed in' ||
+        word == 'not changed for';
+    return 'age${older ? '>' : '<'}${days}d';
+  });
   text = text.replaceAll(
     RegExp(r'\b(larger than|bigger than|greater than|at least|over)\b'),
     '>=',

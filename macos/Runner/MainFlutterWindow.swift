@@ -1,8 +1,10 @@
 import Cocoa
 import FlutterMacOS
+import Quartz
 
 class MainFlutterWindow: NSWindow {
   private var hostChannel: FlutterMethodChannel?
+  private let quickLook = QuickLookSource()
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -50,6 +52,8 @@ class MainFlutterWindow: NSWindow {
         } catch {
           result(FlutterError(code: "trash_failed", message: error.localizedDescription, details: nil))
         }
+      case "preview":
+        self.preview(path: path, result: result)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -58,5 +62,57 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     super.awakeFromNib()
+  }
+
+  private func preview(path: String, result: @escaping FlutterResult) {
+    guard FileManager.default.fileExists(atPath: path) else {
+      result(FlutterError(code: "missing", message: "That item is no longer there.", details: nil))
+      return
+    }
+    let url = URL(fileURLWithPath: path)
+    guard let panel = QLPreviewPanel.shared() else {
+      result(FlutterError(code: "preview_failed", message: "Quick Look is not available.", details: nil))
+      return
+    }
+    if panel.isVisible && quickLook.urls.first?.path == url.path {
+      panel.orderOut(nil)
+      result(nil)
+      return
+    }
+    quickLook.urls = [url]
+    panel.dataSource = quickLook
+    panel.delegate = quickLook
+    if panel.isVisible {
+      panel.reloadData()
+    } else {
+      panel.makeKeyAndOrderFront(nil)
+    }
+    result(nil)
+  }
+
+  @objc override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+    return !quickLook.urls.isEmpty
+  }
+
+  @objc override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+    panel.dataSource = quickLook
+    panel.delegate = quickLook
+  }
+
+  @objc override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+    panel.dataSource = nil
+    panel.delegate = nil
+  }
+}
+
+final class QuickLookSource: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+  var urls: [URL] = []
+
+  func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+    return urls.count
+  }
+
+  func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
+    return urls[index] as QLPreviewItem
   }
 }
