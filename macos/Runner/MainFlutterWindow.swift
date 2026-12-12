@@ -7,8 +7,16 @@ class MainFlutterWindow: NSWindow {
   private let quickLook = QuickLookSource()
 
   override func awakeFromNib() {
+    // The page is the title bar. Traffic lights stay, drawn on the Flutter view.
+    titleVisibility = .hidden
+    titlebarAppearsTransparent = true
+    titlebarSeparatorStyle = .none
+    styleMask.insert(.fullSizeContentView)
+    isMovableByWindowBackground = true
+
     let flutterViewController = FlutterViewController()
     let background = NSColor(srgbRed: 247.0 / 255.0, green: 241.0 / 255.0, blue: 228.0 / 255.0, alpha: 1)
+    flutterViewController.backgroundColor = background
     self.contentViewController = flutterViewController
     self.title = "Unfo"
     self.appearance = NSAppearance(named: .aqua)
@@ -31,6 +39,11 @@ class MainFlutterWindow: NSWindow {
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     channel.setMethodCallHandler { call, result in
+      if call.method == "dragWindow" {
+        self.dragWindow()
+        result(nil)
+        return
+      }
       guard let path = call.arguments as? String, !path.isEmpty else {
         result(FlutterError(code: "bad_args", message: "Expected a file path.", details: nil))
         return
@@ -62,6 +75,23 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     super.awakeFromNib()
+  }
+
+  /// Moves the window from a Flutter drag region. A double-click zooms.
+  ///
+  /// The mouse event is captured now. `performDrag` runs on the next turn so
+  /// it is not re-entrant inside Flutter's pointer dispatch.
+  private func dragWindow() {
+    guard let event = NSApp.currentEvent else { return }
+    guard event.type == .leftMouseDown || event.type == .leftMouseDragged else { return }
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      if event.clickCount >= 2 {
+        self.performZoom(nil)
+        return
+      }
+      self.performDrag(with: event)
+    }
   }
 
   private func preview(path: String, result: @escaping FlutterResult) {

@@ -20,6 +20,7 @@ import 'preview_target.dart';
 import 'stamp.dart';
 import 'treemap_view.dart';
 import 'welcome_view.dart';
+import 'window_chrome.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.controller});
@@ -440,20 +441,25 @@ class _Toolbar extends StatelessWidget {
         color: UnfoColors.paper,
         border: Border(bottom: BorderSide(color: UnfoColors.line)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return _toolbarRow(
-              context,
-              constraints.maxWidth,
-              files: files,
-              bytes: bytes,
-              freeBytes: volume?.availableBytes,
-              diskUsed: diskUsed,
-            );
-          },
-        ),
+      child: Stack(
+        children: [
+          const Positioned.fill(child: WindowDragRegion()),
+          Padding(
+            padding: EdgeInsets.fromLTRB(12, 8 + windowTopBand(), 12, 8),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return _toolbarRow(
+                  context,
+                  constraints.maxWidth,
+                  files: files,
+                  bytes: bytes,
+                  freeBytes: volume?.availableBytes,
+                  diskUsed: diskUsed,
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -504,12 +510,14 @@ class _Toolbar extends StatelessWidget {
         ),
         Expanded(child: _Crumbs(controller: controller)),
         const SizedBox(width: 12),
-        _CountLabel(
-          files: files,
-          bytes: bytes,
-          freeBytes: freeBytes,
-          diskUsed: diskUsed,
-          width: _countSlotWidth(context, rowWidth),
+        IgnorePointer(
+          child: _CountLabel(
+            files: files,
+            bytes: bytes,
+            freeBytes: freeBytes,
+            diskUsed: diskUsed,
+            width: _countSlotWidth(context, rowWidth),
+          ),
         ),
         const SizedBox(width: 12),
         SizedBox(
@@ -690,6 +698,7 @@ class _Crumbs extends StatelessWidget {
   Widget build(BuildContext context) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
+      hitTestBehavior: HitTestBehavior.deferToChild,
       child: Row(
         children: [
           for (var i = 0; i < controller.stack.length; i++) ...[

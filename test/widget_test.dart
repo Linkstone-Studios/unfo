@@ -12,6 +12,7 @@ import 'package:unfo/src/ui/home_page.dart';
 import 'package:unfo/src/ui/stamp.dart';
 import 'package:unfo/src/ui/treemap_view.dart';
 import 'package:unfo/src/ui/unfo_app.dart';
+import 'package:unfo/src/ui/window_chrome.dart';
 
 void main() {
   testWidgets('welcome offers a folder scan', (tester) async {
@@ -147,8 +148,14 @@ void main() {
       expect(stop.right, closeTo(folderBefore.right, 0.5));
       expect(
         tester.getRect(find.text('12 files · 4.10 KB')).left,
-        closeTo(tester.getRect(find.byType(UnfoMark)).left, 0.5),
+        closeTo(tester.getTopLeft(find.byType(UnfoMark)).dx, 0.5),
       );
+      if (Platform.isMacOS) {
+        expect(
+          tester.getTopLeft(find.byType(UnfoMark)).dy,
+          greaterThan(macTrafficLightBand - 1),
+        );
+      }
 
       controller.filesSeen = 4822953;
       controller.bytesSeen = 368000000000;

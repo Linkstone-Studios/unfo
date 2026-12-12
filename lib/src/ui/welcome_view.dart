@@ -7,6 +7,7 @@ import '../platform/known_folders.dart';
 import '../platform/user_dirs.dart';
 import '../theme.dart';
 import 'stamp.dart';
+import 'window_chrome.dart';
 
 class FolderTarget {
   const FolderTarget(this.label, this.path, this.detail);
@@ -132,145 +133,162 @@ class WelcomeView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final targets = folderTargets();
-    return ColoredBox(
-      color: UnfoColors.paper,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final header = constraints.maxHeight < 720 ? 156.0 : 210.0;
-          return SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: constraints.maxWidth),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      SizedBox(
-                        height: header,
-                        width: double.infinity,
-                        child: const StampSheet(),
-                      ),
-                      const Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: -44,
-                        child: Center(child: _HeroMark()),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 60),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(28, 0, 28, 36),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 880),
-                        child: Column(
+    return Stack(
+      children: [
+        const Positioned.fill(child: _WelcomeField()),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (windowTopBand() > 0)
+              SizedBox(
+                height: windowTopBand(),
+                child: const WindowDragRegion(),
+              ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(28, 18, 28, 32),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 880),
+                    child: Column(
+                      children: [
+                        const _Wordmark(),
+                        const SizedBox(height: 14),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: Text(
+                            'Click a folder to open it. Names stay on the blocks, hover tells you what you are pointing at, and ${revealLabel()} opens the item where it lives.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: UnfoColors.muted,
+                              fontSize: 15,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                        if (error != null) ...[
+                          const SizedBox(height: 16),
+                          Text(
+                            error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: UnfoColors.danger),
+                          ),
+                        ],
+                        const SizedBox(height: 28),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          spacing: 14,
+                          runSpacing: 14,
                           children: [
-                            const Text(
-                              'Unfo',
-                              style: TextStyle(
-                                fontFamily: 'Fraunces',
-                                color: UnfoColors.ink,
-                                fontSize: 52,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: -1.4,
-                                height: 0.95,
+                            for (final target in targets)
+                              _TargetCard(
+                                target: target,
+                                onTap: () => onScan(target.path),
                               ),
-                            ),
-                            const SizedBox(height: 12),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 560),
-                              child: Text(
-                                'Click a folder to open it. Names stay on the blocks, hover tells you what you are pointing at, and ${revealLabel()} opens the item where it lives.',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: UnfoColors.muted,
-                                  fontSize: 15,
-                                  height: 1.45,
-                                ),
-                              ),
-                            ),
-                            if (error != null) ...[
-                              const SizedBox(height: 16),
-                              Text(
-                                error!,
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: UnfoColors.danger,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 28),
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 14,
-                              runSpacing: 14,
-                              children: [
-                                for (final target in targets)
-                                  _TargetCard(
-                                    target: target,
-                                    onTap: () => onScan(target.path),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 26),
-                            FilledButton.icon(
-                              onPressed: onChoose,
-                              icon: const Icon(Icons.folder_open, size: 18),
-                              label: const Text('Choose a folder'),
-                            ),
-                            const SizedBox(height: 22),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 640),
-                              child: const Text(
-                                'Sizes are the space files use on disk, and a hard link is counted once. Symbolic links are not followed. On a Mac, Desktop, Documents, and Downloads ask for access the first time, and protected folders such as Mail stay hidden until you grant Full Disk Access. Local snapshots are not files, so Storage settings can show more than this map. Moving something to the Trash can be undone from the Trash.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: UnfoColors.faint,
-                                  fontSize: 12,
-                                  height: 1.5,
-                                ),
-                              ),
-                            ),
                           ],
                         ),
-                      ),
+                        const SizedBox(height: 26),
+                        FilledButton.icon(
+                          onPressed: onChoose,
+                          icon: const Icon(Icons.folder_open, size: 18),
+                          label: const Text('Choose a folder'),
+                        ),
+                        const SizedBox(height: 22),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 640),
+                          child: const Text(
+                            'Sizes are the space files use on disk, and a hard link is counted once. Symbolic links are not followed. On a Mac, Desktop, Documents, and Downloads ask for access the first time, and protected folders such as Mail stay hidden until you grant Full Disk Access. Local snapshots are not files, so Storage settings can show more than this map. Moving something to the Trash can be undone from the Trash.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: UnfoColors.faint,
+                              fontSize: 12,
+                              height: 1.5,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
+                ),
               ),
             ),
-          );
-        },
-      ),
+          ],
+        ),
+      ],
     );
   }
 }
 
-class _HeroMark extends StatelessWidget {
-  const _HeroMark();
+class _Wordmark extends StatelessWidget {
+  const _Wordmark();
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        boxShadow: [
-          BoxShadow(
-            color: UnfoColors.ink.withValues(alpha: 0.05),
-            blurRadius: 2,
-            offset: const Offset(0, 1),
+    return const Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        UnfoMark(size: 64),
+        SizedBox(width: 14),
+        Text(
+          'Unfo',
+          style: TextStyle(
+            fontFamily: 'Fraunces',
+            color: UnfoColors.ink,
+            fontSize: 46,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -1.2,
+            height: 1,
           ),
-          BoxShadow(
-            color: UnfoColors.ink.withValues(alpha: 0.10),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: const UnfoMark(size: 88),
+        ),
+      ],
     );
   }
+}
+
+/// Quiet color washes. The page stays paper; the ink only tints the edges.
+class _WelcomeField extends StatelessWidget {
+  const _WelcomeField();
+
+  @override
+  Widget build(BuildContext context) {
+    return const CustomPaint(painter: _WelcomeFieldPainter());
+  }
+}
+
+class _WelcomeFieldPainter extends CustomPainter {
+  const _WelcomeFieldPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = UnfoColors.paper);
+    void wash(Offset center, double radius, Color color) {
+      final paint = Paint()
+        ..shader = RadialGradient(
+          colors: [color.withValues(alpha: 0.22), color.withValues(alpha: 0)],
+        ).createShader(Rect.fromCircle(center: center, radius: radius));
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    wash(
+      Offset(size.width * 0.92, size.height * 0.08),
+      size.shortestSide * 0.55,
+      UnfoColors.red,
+    );
+    wash(
+      Offset(size.width * 0.04, size.height * 0.42),
+      size.shortestSide * 0.48,
+      UnfoColors.sage,
+    );
+    wash(
+      Offset(size.width * 0.72, size.height * 0.96),
+      size.shortestSide * 0.5,
+      UnfoColors.coastal,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _WelcomeFieldPainter oldDelegate) => false;
 }
 
 const _cardHeight = 136.0;

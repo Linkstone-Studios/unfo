@@ -16,12 +16,6 @@ const stampMargin = 12.0;
 /// Cream name band inside a nested folder's header.
 const stampHeaderBand = 18.0;
 
-const _sheetPattern = [
-  [0, 1, 2, 1, 0, 2, 0, 1],
-  [2, 0, 1, 2, 1, 0, 2, 0],
-  [1, 2, 0, 1, 2, 1, 0, 2],
-];
-
 class UnfoMark extends StatelessWidget {
   const UnfoMark({super.key, this.size = 28});
 
@@ -37,59 +31,6 @@ class UnfoMark extends StatelessWidget {
       filterQuality: FilterQuality.medium,
       excludeFromSemantics: true,
       gaplessPlayback: true,
-    );
-  }
-}
-
-/// Cropped sheet of the logo stamps, fading into the page. This is the splash.
-class StampSheet extends StatelessWidget {
-  const StampSheet({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const tile = 124.0;
-        final cols = math.max(1, (constraints.maxWidth / tile).ceil());
-        final rows = math.max(1, (constraints.maxHeight / tile).ceil());
-        final paper = UnfoColors.paper;
-        return ClipRect(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              for (var r = 0; r < rows; r++)
-                for (var c = 0; c < cols; c++)
-                  Positioned(
-                    left: c * tile,
-                    top: r * tile,
-                    width: tile,
-                    height: tile,
-                    child: Image.asset(
-                      kStampSheet[_sheetPattern[r % 3][c % 8]],
-                      fit: BoxFit.fill,
-                      filterQuality: FilterQuality.medium,
-                      gaplessPlayback: true,
-                      excludeFromSemantics: true,
-                    ),
-                  ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      paper.withValues(alpha: 0),
-                      paper.withValues(alpha: 0.2),
-                      paper,
-                    ],
-                    stops: const [0.42, 0.72, 1],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }
