@@ -136,6 +136,8 @@ jobs:
     needs: [macos, windows, linux]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -152,6 +154,7 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
@@ -160,13 +163,9 @@ jobs:
           notes+=$'\n\n- **macOS:** open the disk image and drag Unfo to Applications. The app is not notarized, so the first launch is a right-click on Unfo, then Open.'
           notes+=$'\n- **Windows:** unzip and run unfo.exe. SmartScreen may ask you to confirm.'
           notes+=$'\n- **Linux:** extract the archive and run ./unfo. GTK 3 is required.'
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/Unfo-macOS.dmg dist/Unfo-Windows.zip dist/Unfo-Linux.tar.gz --clobber
+          assets=(dist/Unfo-macOS.dmg dist/Unfo-Windows.zip dist/Unfo-Linux.tar.gz)
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$tag" "${assets[@]}" --clobber --repo "$GH_REPO"
           else
-            gh release create "$tag" \
-              dist/Unfo-macOS.dmg \
-              dist/Unfo-Windows.zip \
-              dist/Unfo-Linux.tar.gz \
-              --title "Unfo $version" \
-              --notes "$notes"
+            gh release create "$tag" "${assets[@]}" --title "Unfo $version" --notes "$notes" --repo "$GH_REPO"
           fi
