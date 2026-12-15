@@ -1,0 +1,172 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FLUTTER_SUPPRESS_ANALYTICS: true
+  FLUTTER_VERSION: 3.50.1
+
+jobs:
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          flutter config --enable-macos-desktop
+          flutter build macos --release \
+            --build-name="$version" \
+            --build-number="${GITHUB_RUN_NUMBER}"
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          app="build/macos/Build/Products/Release/Unfo.app"
+          test -d "$app"
+          codesign --force --deep --sign - "$app"
+          stage="$(mktemp -d)"
+          cp -R "$app" "$stage/Unfo.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -volname Unfo -srcfolder "$stage" -ov -format UDZO Unfo-macOS.dmg
+          rm -rf "$stage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Unfo-macOS.dmg
+          path: Unfo-macOS.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          flutter config --enable-windows-desktop
+          flutter build windows --release --build-name="$version" --build-number="${{ github.run_number }}"
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $dir = "build/windows/x64/runner/Release"
+          if (-not (Test-Path "$dir/unfo.exe")) { throw "unfo.exe was not built" }
+          tar -a -cf Unfo-Windows.zip -C $dir .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Unfo-Windows.zip
+          path: Unfo-Windows.zip
+          if-no-files-found: error
+
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+          sudo apt-get install -y libstdc++-14-dev || sudo apt-get install -y libstdc++-13-dev || sudo apt-get install -y libstdc++-12-dev || sudo apt-get install -y libstdc++-dev
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          flutter config --enable-linux-desktop
+          flutter build linux --release \
+            --build-name="$version" \
+            --build-number="${GITHUB_RUN_NUMBER}"
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          bundle="$(find build/linux -type d -name bundle -path '*/release/bundle' | head -1)"
+          test -n "$bundle"
+          test -x "$bundle/unfo"
+          tar -C "$bundle" -czf Unfo-Linux.tar.gz .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Unfo-Linux.tar.gz
+          path: Unfo-Linux.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [macos, windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Check assets
+        run: |
+          set -euo pipefail
+          ls -lh dist
+          test -s dist/Unfo-macOS.dmg
+          test -s dist/Unfo-Windows.zip
+          test -s dist/Unfo-Linux.tar.gz
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          notes='Desktop builds for macOS, Windows, and Linux. Unfo is free and MIT licensed. The scan stays on your machine.'
+          notes+=$'\n\n- **macOS:** open the disk image and drag Unfo to Applications. The app is not notarized, so the first launch is a right-click on Unfo, then Open.'
+          notes+=$'\n- **Windows:** unzip and run unfo.exe. SmartScreen may ask you to confirm.'
+          notes+=$'\n- **Linux:** extract the archive and run ./unfo. GTK 3 is required.'
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/Unfo-macOS.dmg dist/Unfo-Windows.zip dist/Unfo-Linux.tar.gz --clobber
+          else
+            gh release create "$tag" \
+              dist/Unfo-macOS.dmg \
+              dist/Unfo-Windows.zip \
+              dist/Unfo-Linux.tar.gz \
+              --title "Unfo $version" \
+              --notes "$notes"
+          fi

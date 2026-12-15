@@ -4,6 +4,12 @@ Unfo is an open-source desktop app for seeing what is using space on your comput
 
 It runs on macOS, Windows, and Linux. The macOS app is unsandboxed. The first time you scan Desktop, Documents, or Downloads, macOS asks for access. Protected locations such as Mail still need Full Disk Access.
 
+## Download
+
+Free builds are on the [latest release](https://github.com/Linkstone-Studios/unfo/releases/latest). The site is published from `site/` in this repo.
+
+The macOS app is not notarized. The first time you open it, right-click Unfo and choose Open.
+
 ## Run it
 
 Install the Flutter SDK, then from this directory:

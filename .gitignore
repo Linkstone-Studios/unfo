@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Astro site
+site/node_modules/
+site/dist/
+site/.astro/

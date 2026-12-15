@@ -1,0 +1,425 @@
+---
+import '../styles/global.css';
+import stamp from '../assets/stamp_red.png';
+
+const repo = 'https://github.com/Linkstone-Studios/unfo';
+const release = `${repo}/releases/latest`;
+const description =
+  'See what is using your disk. Unfo is a free desktop treemap for macOS, Windows, and Linux. The scan stays on your machine.';
+const canonical = new URL(import.meta.env.BASE_URL, Astro.site);
+
+const downloads = [
+  {
+    os: 'mac',
+    href: `${release}/download/Unfo-macOS.dmg`,
+    label: 'Download for macOS',
+    detail: 'Disk image',
+    primary: true,
+  },
+  {
+    os: 'windows',
+    href: `${release}/download/Unfo-Windows.zip`,
+    label: 'Download for Windows',
+    detail: 'Zip, 64-bit',
+    primary: false,
+  },
+  {
+    os: 'linux',
+    href: `${release}/download/Unfo-Linux.tar.gz`,
+    label: 'Download for Linux',
+    detail: 'tar.gz, 64-bit',
+    primary: false,
+  },
+];
+
+const files = [
+  { name: 'Lecture recordings.mp4', label: 'Lecture recordings', bytes: 18.4e9, kind: 'Video', color: '#5C8099', ink: '#2A4254' },
+  { name: 'Photo export.zip', label: 'Photo export', bytes: 9.2e9, kind: 'Archive', color: '#937A58', ink: '#4A3C2A' },
+  { name: 'macOS installer.dmg', label: 'macOS installer', bytes: 8.1e9, kind: 'Disk image', color: '#2C4A5C', ink: '#163040' },
+  { name: 'Old laptop', label: 'Old laptop', bytes: 6.4e9, kind: 'Folder', color: '#C6A36E', ink: '#5E4A2C' },
+  { name: 'Screenshots', label: 'Screenshots', bytes: 5.2e9, kind: 'Photo', color: '#90A366', ink: '#3E4C28' },
+  { name: 'Design sources', label: 'Design sources', bytes: 4.7e9, kind: 'Folder', color: '#C6A36E', ink: '#5E4A2C' },
+  { name: 'node_modules', label: 'Modules', bytes: 4.2e9, kind: 'Code', color: '#5C7344', ink: '#314022' },
+  { name: 'Slack.dmg', label: 'Slack', bytes: 3.4e9, kind: 'App', color: '#CE6159', ink: '#6E302C' },
+];
+
+const legend = [
+  { kind: 'Video', color: '#5C8099' },
+  { kind: 'Photo', color: '#90A366' },
+  { kind: 'Archive', color: '#937A58' },
+  { kind: 'Disk image', color: '#2C4A5C' },
+  { kind: 'App', color: '#CE6159' },
+  { kind: 'Folder', color: '#C6A36E' },
+  { kind: 'Code', color: '#5C7344' },
+];
+
+const facts = [
+  {
+    title: 'On the blocks',
+    body: 'Names sit on the blocks. The one under the pointer tells you the size and the share of the folder.',
+    color: '#CE6159',
+    ink: '#6E302C',
+  },
+  {
+    title: 'On your machine',
+    body: 'The scan stays on the computer. Search does too. Unfo does not upload what it finds.',
+    color: '#90A366',
+    ink: '#3E4C28',
+  },
+  {
+    title: 'Trash is optional',
+    body: 'Move something to the Trash or the Recycle Bin, and put it back yourself.',
+    color: '#5C8099',
+    ink: '#2A4254',
+  },
+];
+
+const queries = [
+  ['report 2024', 'Names containing both words.'],
+  ['video', 'Videos, or a name containing that word.'],
+  ['ext:pdf', 'An extension. *.pdf and .pdf work too.'],
+  ['>500mb', 'Size. Also under 10mb and 100mb..2gb.'],
+  ['empty', 'Zero-byte items. hidden matches a leading dot.'],
+  ['"My Photos"', 'A name, exactly, in quotes.'],
+];
+
+function layout(nodes, x, y, w, h) {
+  const gap = 1.5;
+  if (nodes.length === 0) return [];
+  if (nodes.length === 1) {
+    const width = Math.max(w - gap, 0.4);
+    const height = Math.max(h - gap, 0.4);
+    return [
+      {
+        ...nodes[0],
+        x: x + gap / 2,
+        y: y + gap / 2,
+        w: width,
+        h: height,
+        tiny: width < 10 || height < 8,
+        narrow: width < 24 && height >= 18,
+        compact: width < 16 || height < 18,
+      },
+    ];
+  }
+  const total = nodes.reduce((sum, node) => sum + node.bytes, 0);
+  let acc = 0;
+  let split = 0;
+  const half = total / 2;
+  while (split < nodes.length - 1 && acc + nodes[split].bytes < half) {
+    acc += nodes[split].bytes;
+    split += 1;
+  }
+  if (split === 0) split = 1;
+  const left = nodes.slice(0, split);
+  const right = nodes.slice(split);
+  const frac = left.reduce((sum, node) => sum + node.bytes, 0) / total;
+  if (w >= h) {
+    return [
+      ...layout(left, x, y, w * frac, h),
+      ...layout(right, x + w * frac, y, w * (1 - frac), h),
+    ];
+  }
+  return [
+    ...layout(left, x, y, w, h * frac),
+    ...layout(right, x, y + h * frac, w, h * (1 - frac)),
+  ];
+}
+
+function formatSize(bytes) {
+  if (bytes >= 1e9) {
+    const gb = bytes / 1e9;
+    return `${gb >= 100 ? gb.toFixed(0) : gb.toFixed(1)} GB`;
+  }
+  return `${Math.round(bytes / 1e6)} MB`;
+}
+
+function formatShare(bytes, total) {
+  const pct = (bytes / total) * 100;
+  return pct >= 10 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
+}
+
+const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0);
+const totalLabel = formatSize(totalBytes);
+const blocks = layout(
+  [...files].sort((a, b) => b.bytes - a.bytes),
+  0,
+  0,
+  100,
+  100,
+).map((block) => {
+  const size = formatSize(block.bytes);
+  const share = formatShare(block.bytes, totalBytes);
+  return {
+    ...block,
+    size,
+    detail: `${size} · ${share} of Downloads`,
+    x: block.x.toFixed(3),
+    y: block.y.toFixed(3),
+    w: block.w.toFixed(3),
+    h: block.h.toFixed(3),
+  };
+});
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Unfo</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/png" href={stamp.src} />
+    <meta property="og:title" content="Unfo" />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(stamp.src, Astro.site)} />
+    <meta name="theme-color" content="#F7F1E4" />
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <a class="brand" href={import.meta.env.BASE_URL}>
+          <img src={stamp.src} width="44" height="44" alt="" />
+          <span>Unfo</span>
+        </a>
+        <a class="text-btn" href={repo}>Source</a>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div>
+            <h1>See what is using your disk.</h1>
+            <p class="dek">
+              Click a folder to open it. Names stay on the blocks, and the one under the pointer tells you its size and its share of the folder.
+            </p>
+            <div class="downloads" id="downloads">
+              {
+                downloads.map((item) => (
+                  <a
+                    class:list={['btn', { primary: item.primary }]}
+                    data-os={item.os}
+                    href={item.href}
+                  >
+                    <span>{item.label}</span>
+                    <small>{item.detail}</small>
+                  </a>
+                ))
+              }
+            </div>
+            <p class="open-note">
+              Free, for macOS, Windows, and Linux. The macOS app is not notarized yet, so the first open is a right-click, then Open. Windows may show a SmartScreen warning. On Linux, extract the archive and run <span>unfo</span>.
+            </p>
+          </div>
+
+          <div>
+            <figure class="map">
+              <figcaption>
+                <span class="folder">Downloads</span>
+                <span class="total">{totalLabel}</span>
+              </figcaption>
+              <div class="treemap" id="treemap">
+                {
+                  blocks.map((block) => (
+                    <button
+                      type="button"
+                      class:list={[
+                        'stamp',
+                        { tiny: block.tiny, narrow: block.narrow && !block.compact && !block.tiny, compact: block.compact && !block.tiny },
+                      ]}
+                      style={`left:${block.x}%;top:${block.y}%;width:${block.w}%;height:${block.h}%;--field:${block.color};--stamp-ink:${block.ink}`}
+                      data-name={block.name}
+                      data-detail={block.detail}
+                      data-bytes={block.bytes}
+                      aria-label={`${block.name}, ${block.detail}`}
+                    >
+                      <span class="face">
+                        <span class="name">{block.label}</span>
+                        <span class="meta">{block.size}</span>
+                      </span>
+                    </button>
+                  ))
+                }
+              </div>
+            </figure>
+            <p class="sample">A sample folder. Unfo draws the one you choose, on your computer.</p>
+            <ul class="legend">
+              {
+                legend.map((item) => (
+                  <li>
+                    <span class="swatch" style={`--field:${item.color}`}><span></span></span>
+                    {item.kind}
+                  </li>
+                ))
+              }
+            </ul>
+          </div>
+        </section>
+
+        <ul class="facts">
+          {
+            facts.map((fact) => (
+              <li class="fact" style={`--field:${fact.color};--stamp-ink:${fact.ink}`}>
+                <div class="face">
+                  <h2>{fact.title}</h2>
+                  <p>{fact.body}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ul>
+
+        <section class="search" aria-labelledby="search-title">
+          <h2 id="search-title">Search the folder you are looking at</h2>
+          <p>Words, kinds, extensions, and sizes. Matching files are counted once.</p>
+          <dl class="queries">
+            {
+              queries.map(([query, meaning]) => (
+                <div>
+                  <dt>{query}</dt>
+                  <dd>{meaning}</dd>
+                </div>
+              ))
+            }
+          </dl>
+        </section>
+      </main>
+
+      <footer class="foot">
+        <nav>
+          <a href={release}>Releases</a>
+          <a href={`${repo}/blob/main/LICENSE`}>MIT license</a>
+          <a href={`${import.meta.env.BASE_URL}licenses/OFL-Outfit.txt`}>Outfit</a>
+          <a href={`${import.meta.env.BASE_URL}licenses/OFL-Fraunces.txt`}>Fraunces</a>
+        </nav>
+        <p>Free. The scan never leaves the machine.</p>
+      </footer>
+    </div>
+
+    <div class="tip" id="tip" role="tooltip" hidden>
+      <strong></strong>
+      <span></span>
+    </div>
+
+    <script>
+      const downloads = document.querySelector('#downloads');
+      const ua = navigator.userAgent;
+      const os = /Windows/.test(ua)
+        ? 'windows'
+        : /Android/.test(ua)
+          ? ''
+          : /Linux/.test(ua)
+            ? 'linux'
+            : /Macintosh|Mac OS X/.test(ua)
+              ? 'mac'
+              : '';
+      if (downloads && os) {
+        downloads.querySelectorAll('[data-os]').forEach((link) => {
+          link.classList.toggle('primary', link.dataset.os === os);
+        });
+        const current = downloads.querySelector(`[data-os="${os}"]`);
+        if (current) downloads.prepend(current);
+      }
+
+      const map = document.querySelector('#treemap');
+      const stamps = map ? [...map.querySelectorAll('.stamp')] : [];
+      stamps.forEach((stamp) => {
+        stamp.dataset.left = stamp.style.left;
+        stamp.dataset.top = stamp.style.top;
+        stamp.dataset.width = stamp.style.width;
+        stamp.dataset.height = stamp.style.height;
+        stamp.dataset.wasNarrow = stamp.classList.contains('narrow') ? '1' : '';
+        stamp.dataset.wasCompact = stamp.classList.contains('compact') ? '1' : '';
+      });
+
+      function layoutStamps() {
+        if (!map) return;
+        const slice = map.clientWidth < 360;
+        if (!slice) {
+          stamps.forEach((stamp) => {
+            stamp.style.left = stamp.dataset.left;
+            stamp.style.top = stamp.dataset.top;
+            stamp.style.width = stamp.dataset.width;
+            stamp.style.height = stamp.dataset.height;
+            stamp.classList.remove('slice');
+            stamp.classList.toggle('narrow', stamp.dataset.wasNarrow === '1');
+            stamp.classList.toggle('compact', stamp.dataset.wasCompact === '1');
+          });
+          return;
+        }
+        const gap = 1.15;
+        const total = stamps.reduce((sum, stamp) => sum + Number(stamp.dataset.bytes), 0);
+        const usable = 100 - gap * (stamps.length + 1);
+        let y = gap;
+        stamps.forEach((stamp) => {
+          const height = (Number(stamp.dataset.bytes) / total) * usable;
+          stamp.style.left = `${gap}%`;
+          stamp.style.width = `${100 - gap * 2}%`;
+          stamp.style.top = `${y}%`;
+          stamp.style.height = `${height}%`;
+          y += height + gap;
+          stamp.classList.add('slice');
+          stamp.classList.remove('narrow');
+          stamp.classList.toggle('compact', height < 7);
+        });
+      }
+
+      layoutStamps();
+      window.addEventListener('resize', layoutStamps);
+
+      const tip = document.querySelector('#tip');
+      const tipName = tip?.querySelector('strong');
+      const tipDetail = tip?.querySelector('span');
+
+      function place(x, y) {
+        if (!tip) return;
+        tip.hidden = false;
+        const pad = 14;
+        const rect = tip.getBoundingClientRect();
+        let left = x + pad;
+        let top = y + pad;
+        if (left + rect.width > window.innerWidth - 8) left = x - rect.width - pad;
+        if (top + rect.height > window.innerHeight - 8) top = y - rect.height - pad;
+        tip.style.left = `${Math.max(8, left)}px`;
+        tip.style.top = `${Math.max(8, top)}px`;
+      }
+
+      function show(block, x, y) {
+        if (!tipName || !tipDetail || !block) return;
+        tipName.textContent = block.dataset.name || '';
+        tipDetail.textContent = block.dataset.detail || '';
+        place(x, y);
+      }
+
+      function hide() {
+        if (tip) tip.hidden = true;
+      }
+
+      map?.addEventListener('pointerover', (event) => {
+        const block = event.target.closest('.stamp');
+        if (!block || !map.contains(block)) {
+          hide();
+          return;
+        }
+        show(block, event.clientX, event.clientY);
+      });
+
+      map?.addEventListener('pointermove', (event) => {
+        if (!tip || tip.hidden) return;
+        place(event.clientX, event.clientY);
+      });
+
+      map?.addEventListener('pointerleave', hide);
+
+      map?.addEventListener('focusin', (event) => {
+        const block = event.target.closest('.stamp');
+        if (!block) return;
+        const rect = block.getBoundingClientRect();
+        show(block, rect.left, rect.bottom);
+      });
+
+      map?.addEventListener('focusout', hide);
+    </script>
+  </body>
+</html>
