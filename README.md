@@ -6,7 +6,7 @@ It runs on macOS, Windows, and Linux. The macOS app is unsandboxed. The first ti
 
 ## Download
 
-Free builds are on the [latest release](https://github.com/Linkstone-Studios/unfo/releases/latest). The site is published from `site/` in this repo.
+Free builds are on the [latest release](https://github.com/Linkstone-Studios/unfo/releases/latest). The site is [unfo.io](https://unfo.io).
 
 The macOS app is not notarized. The first time you open it, right-click Unfo and choose Open.
 

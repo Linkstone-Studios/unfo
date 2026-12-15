@@ -33,16 +33,11 @@ jobs:
         working-directory: site
         run: npm ci
 
-      # Project pages live at /unfo until unfo.io is the Pages custom domain.
-      # After DNS points here, set UNFO_PAGES_BASE to "/" and set the custom
-      # domain to unfo.io in the repo Pages settings.
-      # Apex A records: 185.199.108.153, 185.199.109.153,
-      #                 185.199.110.153, 185.199.111.153
-      # www CNAME: linkstone-studios.github.io
+      # unfo.io is the Pages custom domain, so the site is served at /.
       - name: Build
         working-directory: site
         env:
-          UNFO_PAGES_BASE: /unfo
+          UNFO_PAGES_BASE: /
         run: npm run build
 
       - uses: actions/upload-pages-artifact@v3
