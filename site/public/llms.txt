@@ -1,0 +1,25 @@
+# Unfo
+
+> Unfo is a free, open-source desktop app that shows what is using your disk as a treemap. It runs on macOS, Windows, and Linux. The scan stays on your computer.
+
+Unfo is a program you install. It is not an account, and it does not upload the folders it scans. The site is https://unfo.io/ and the source is https://github.com/Linkstone-Studios/unfo (MIT).
+
+## Download
+
+- [macOS](https://github.com/Linkstone-Studios/unfo/releases/latest/download/Unfo-macOS.dmg): open the disk image and drag Unfo to Applications. The app is not notarized, so the first launch is a right-click on Unfo, then Open.
+- [Windows](https://github.com/Linkstone-Studios/unfo/releases/latest/download/Unfo-Windows.zip): unzip and run unfo.exe. SmartScreen may ask you to confirm.
+- [Linux](https://github.com/Linkstone-Studios/unfo/releases/latest/download/Unfo-Linux.tar.gz): extract the archive and run ./unfo. GTK 3 is required.
+
+## What it does
+
+- Draws a treemap of a folder you choose. Bigger blocks are using more space.
+- Names sit on the blocks. The block under the pointer shows the name, the size, and the share of the folder.
+- Click a folder to open it.
+- Search the folder you are looking at by words, kind, extension, or size. Examples: `report 2024`, `video`, `ext:pdf`, `>500mb`, `empty`, `"My Photos"`.
+- Can move an item to the Trash or the Recycle Bin. You put it back yourself. It will not move an entire disk root.
+
+## What it does not do
+
+- It does not upload files or search queries.
+- It does not follow symbolic links.
+- It does not count local snapshots or purgeable space, so a full disk can look smaller here than in Storage settings.

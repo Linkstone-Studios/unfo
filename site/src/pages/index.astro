@@ -4,8 +4,9 @@ import stamp from '../assets/stamp_red.png';
 
 const repo = 'https://github.com/Linkstone-Studios/unfo';
 const release = `${repo}/releases/latest`;
+const title = 'Unfo — free disk space treemap for Mac, Windows, and Linux';
 const description =
-  'See what is using your disk. Unfo is a free desktop treemap for macOS, Windows, and Linux. The scan stays on your machine.';
+  'Unfo is a free, open-source desktop app that shows what is using your disk as a treemap. It runs on macOS, Windows, and Linux, and the scan stays on your computer.';
 const canonical = new URL(import.meta.env.BASE_URL, Astro.site);
 
 const downloads = [
@@ -82,6 +83,89 @@ const queries = [
   ['empty', 'Zero-byte items. hidden matches a leading dot.'],
   ['"My Photos"', 'A name, exactly, in quotes.'],
 ];
+
+const answers = [
+  {
+    q: 'What is Unfo?',
+    a: 'Unfo is a free desktop app that draws a treemap of a folder you choose. Bigger blocks are using more disk space. It runs on macOS, Windows, and Linux.',
+  },
+  {
+    q: 'Is Unfo free?',
+    a: 'Yes. The macOS, Windows, and Linux downloads are free. The source is MIT.',
+  },
+  {
+    q: 'Does Unfo upload my files?',
+    a: 'No. The scan stays on your computer, and search does too. Unfo does not upload what it finds.',
+  },
+  {
+    q: 'How do I download Unfo?',
+    a: 'Use the buttons on this page. On a Mac, open the disk image and drag Unfo to Applications. The app is not notarized, so the first launch is a right-click on Unfo, then Open. On Windows, unzip and run unfo.exe. SmartScreen may ask you to confirm. On Linux, extract the archive and run unfo. GTK 3 is required.',
+  },
+  {
+    q: 'How do I see what is using my disk?',
+    a: 'Open a folder in Unfo. The treemap is that folder. Click a folder block to go inside it. The block under the pointer tells you its name, its size, and its share of the folder.',
+  },
+  {
+    q: 'Can Unfo delete files?',
+    a: 'It can move an item to the Trash or the Recycle Bin, and you put it back yourself. It will not move an entire disk root. If the move fails, the file stays where it is.',
+  },
+];
+
+const structuredData = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'WebSite',
+      '@id': 'https://unfo.io/#website',
+      url: 'https://unfo.io/',
+      name: 'Unfo',
+      description,
+      publisher: { '@id': 'https://unfo.io/#publisher' },
+    },
+    {
+      '@type': 'Organization',
+      '@id': 'https://unfo.io/#publisher',
+      name: 'Linkstone Studios',
+      url: 'https://github.com/Linkstone-Studios',
+    },
+    {
+      '@type': 'SoftwareApplication',
+      name: 'Unfo',
+      url: 'https://unfo.io/',
+      applicationCategory: 'UtilitiesApplication',
+      operatingSystem: 'macOS, Windows, Linux',
+      downloadUrl: release,
+      description,
+      isAccessibleForFree: true,
+      license: `${repo}/blob/main/LICENSE`,
+      offers: {
+        '@type': 'Offer',
+        price: '0',
+        priceCurrency: 'USD',
+      },
+      author: { '@id': 'https://unfo.io/#publisher' },
+      featureList: [
+        'Treemap of a folder you choose',
+        'Search by name, kind, extension, and size',
+        'Scan stays on your computer',
+        'Optional move to Trash or Recycle Bin',
+      ],
+    },
+    {
+      '@type': 'FAQPage',
+      '@id': 'https://unfo.io/#faq',
+      url: 'https://unfo.io/',
+      mainEntity: answers.map((item) => ({
+        '@type': 'Question',
+        name: item.q,
+        acceptedAnswer: {
+          '@type': 'Answer',
+          text: item.a,
+        },
+      })),
+    },
+  ],
+};
 
 function layout(nodes, x, y, w, h) {
   const gap = 1.5;
@@ -166,16 +250,24 @@ const blocks = layout(
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Unfo</title>
+    <title>{title}</title>
     <meta name="description" content={description} />
+    <meta name="robots" content="index, follow" />
     <link rel="canonical" href={canonical} />
     <link rel="icon" type="image/png" href={stamp.src} />
-    <meta property="og:title" content="Unfo" />
+    <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Unfo" />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={new URL(stamp.src, Astro.site)} />
+    <meta property="og:image:alt" content="Unfo" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
     <meta name="theme-color" content="#F7F1E4" />
+    <script type="application/ld+json" set:html={JSON.stringify(structuredData)} />
   </head>
   <body>
     <div class="wrap">
@@ -192,7 +284,7 @@ const blocks = layout(
           <div>
             <h1>See what is using your disk.</h1>
             <p class="dek">
-              Click a folder to open it. Names stay on the blocks, and the one under the pointer tells you its size and its share of the folder.
+              Unfo is a free disk space treemap for macOS, Windows, and Linux. Click a folder to open it. Names stay on the blocks, and the one under the pointer tells you its size and its share of the folder.
             </p>
             <div class="downloads" id="downloads">
               {
@@ -283,6 +375,18 @@ const blocks = layout(
               ))
             }
           </dl>
+        </section>
+
+        <section class="answers" aria-labelledby="answers-title">
+          <h2 id="answers-title">Questions</h2>
+          {
+            answers.map((item) => (
+              <article>
+                <h3>{item.q}</h3>
+                <p>{item.a}</p>
+              </article>
+            ))
+          }
         </section>
       </main>
 
