@@ -37,6 +37,38 @@ The macOS app is unsandboxed so it can read and trash the folders you pick. Prot
 
 A `flutter run` build lives in a changing path, so macOS may ask you to enable Full Disk Access again. A `flutter build macos` app keeps a stable path.
 
+## Publishing
+
+The site and the desktop builds ship on their own. Preview the page with `make site` at http://localhost:4321. Run the app with `make app`.
+
+### Website
+
+Edit files under `site/`, commit, and push to `main`. [`.github/workflows/site.yml`](.github/workflows/site.yml) builds the page and publishes it to https://unfo.io. That workflow runs when the push changes `site/` or the workflow file, and it can also be started by hand from the Actions tab. A push that only changes the Flutter app leaves the live page as it is.
+
+`unfo.io` is already the GitHub Pages domain for this repo. The site is served from `/`.
+
+### A new app version
+
+The buttons on the site always download these files from the latest release:
+
+- `Unfo-macOS.dmg`
+- `Unfo-Windows.zip`
+- `Unfo-Linux.tar.gz`
+
+Leave those filenames as they are. The page does not need a new deploy when a release goes out.
+
+Set `version` in [pubspec.yaml](pubspec.yaml) to the same number, commit it, then tag that commit and push the tag. The tag is `v` plus the version. `v1.0.1` is Unfo 1.0.1. The release build uses the tag as its version.
+
+```shell
+git tag v1.0.1
+git push origin main
+git push origin v1.0.1
+```
+
+Pushing a `v*` tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml). It builds macOS, Windows, and Linux, and attaches the three files to a GitHub Release. The release shows up at https://github.com/Linkstone-Studios/unfo/releases once the builds finish, usually about ten minutes. The workflow writes the release notes, including the first-launch notes: the macOS app is not notarized, Windows may show a SmartScreen warning, and Linux is an archive you extract and run with `./unfo`.
+
+Ship the next version as a new tag, such as `v1.0.2`.
+
 ## Search
 
 Search applies to the folder you are looking at.
