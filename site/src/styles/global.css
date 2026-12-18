@@ -526,7 +526,6 @@ h1 {
 
 .answers p {
   margin: 6px 0 0;
-  max-width: 42rem;
   color: var(--muted);
   font-size: 14px;
   line-height: 1.5;
@@ -571,6 +570,7 @@ h1 {
 .foot {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 8px 18px;
   padding: 28px 0 40px;
@@ -587,6 +587,41 @@ h1 {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 14px;
+}
+
+.foot .maker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  width: 100%;
+  margin-top: 14px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.linkstone {
+  display: inline-flex;
+  border-radius: 3px;
+  opacity: 0.85;
+  transition: opacity 160ms ease;
+}
+
+.linkstone:hover,
+.linkstone:focus-visible {
+  opacity: 1;
+}
+
+.linkstone:focus-visible {
+  outline: 2px solid var(--coastal);
+  outline-offset: 4px;
+}
+
+.linkstone img {
+  display: block;
+  width: auto;
+  height: 40px;
 }
 
 .tip {

@@ -1,6 +1,7 @@
 ---
 import '../styles/global.css';
 import stamp from '../assets/stamp_red.png';
+import linkstone from '../assets/linkstone-app.png';
 
 const repo = 'https://github.com/Linkstone-Studios/unfo';
 const release = `${repo}/releases/latest`;
@@ -398,6 +399,18 @@ const blocks = layout(
           <a href={`${import.meta.env.BASE_URL}licenses/OFL-Fraunces.txt`}>Fraunces</a>
         </nav>
         <p>Free. The scan never leaves the machine.</p>
+        <div class="maker">
+          <a
+            class="linkstone"
+            href="https://linkstone-studios.com"
+            target="_blank"
+            rel="noopener"
+            aria-label="A Linkstone app. Visit Linkstone Studios"
+          >
+            <img src={linkstone.src} width="113" height="40" alt="A Linkstone app" loading="lazy" />
+          </a>
+          <p>© {new Date().getFullYear()} Linkstone Studios</p>
+        </div>
       </footer>
     </div>
 
